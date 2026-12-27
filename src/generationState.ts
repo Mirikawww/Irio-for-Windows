@@ -8,6 +8,7 @@ export type GenerationEvent = {
   delta?: string;
   error?: string;
   outputTokens?: number;
+  contextTokens?: number;
   decodeMs?: number;
   isStreamed?: boolean;
 };

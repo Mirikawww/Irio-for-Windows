@@ -146,7 +146,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const [history, setHistory] = useState<Conversation[]>([]);
   const historyRef = useRef<Conversation[]>([]);
   const generationRuns = useRef(new Map<string, {
-    requestId: string; buffer: string; timer?: number; startedAt: number; modelId: string; modelName: string; effort: string; savedAt: number; outputTokens?: number; isStreamed?: boolean; firstTextAt?: number; lastTextAt?: number;
+    requestId: string; buffer: string; timer?: number; startedAt: number; modelId: string; modelName: string; effort: string; savedAt: number; outputTokens?: number; contextTokens?: number; isStreamed?: boolean; firstTextAt?: number; lastTextAt?: number;
   }>());
   const [pendingConversations, setPendingConversations] = useState<Set<string>>(() => new Set());
   const [thinkingEntry, setThinkingEntry] = useState<{ requestId: string; durationMs: number } | null>(null);
@@ -587,6 +587,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     }
     if (event.kind === "usage") {
       run.outputTokens = event.outputTokens;
+      run.contextTokens = event.contextTokens;
       return;
     }
     if (event.kind === "delta") {
@@ -618,6 +619,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
         messages: result.messages.map((message) => message.role === "assistant" && message.requestId === run.requestId
           ? {
             ...message, modelId: run.modelId, modelName: run.modelName, effort: run.effort,
+            contextTokens: event.contextTokens ?? run.contextTokens,
             elapsedMs, completedAt, isStreamed: event.isStreamed ?? run.isStreamed, outputTokens: event.outputTokens ?? run.outputTokens,
             decodeMs: event.decodeMs ?? (run.lastTextAt !== undefined && run.firstTextAt !== undefined
               ? run.lastTextAt - run.firstTextAt : undefined),

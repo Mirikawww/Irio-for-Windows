@@ -16,13 +16,13 @@ function load(file, imports, storage) {
 test('composer lists enabled models once per provider without exposing credentials or key slots', async () => {
   const store = load('providerStore', { '@tauri-apps/api/core': { isTauri: () => false } });
   const base = { id: 'example', name: 'Example Primary', enabled: true, apiKey: 'fixture',
-    modelCache: { models: ['a','b','a'], disabledModels: ['b'] } };
+    modelCache: { models: ['a','b','a'], disabledModels: ['b'], metadata: { a: { contextLength: 128000 } } } };
   store.providerStore.previewProviders = [base,
     { ...base, id: 'example:key:1', name: 'Example Backup' },
     { ...base, id: 'disabled', enabled: false }, { ...base, id: 'empty', apiKey: '' }];
   assert.deepEqual(await store.loadComposerModels(), [
-    { providerId: 'example', provider: 'Example Primary', modelId: 'a', name: 'a' },
-    { providerId: 'example:key:1', provider: 'Example Backup', modelId: 'a', name: 'a' },
+    { providerId: 'example', provider: 'Example Primary', modelId: 'a', name: 'a', contextLength: 128000 },
+    { providerId: 'example:key:1', provider: 'Example Backup', modelId: 'a', name: 'a', contextLength: 128000 },
   ]);
 });
 

@@ -15,6 +15,7 @@ export type ProviderError = "saveError" | "invalidName" | "invalidUrl";
 export type Header = { name: string; value: string };
 export type HeadersDraft = { mode: "list"; rows: Header[] } | { mode: "json"; text: string };
 export type ModelMetadata = {
+  contextLength?: number;
   name?: string;
 };
 export type ModelListCache = { models: string[]; metadata?: Record<string, ModelMetadata>; disabledModels?: string[] };
@@ -31,6 +32,7 @@ export type Provider = {
 };
 export type ProviderDraft = Omit<Provider, "headers"> & { headers: HeadersDraft };
 export type ComposerModel = {
+  contextLength?: number;
   providerId: string; provider: string; modelId: string; name: string;
 };
 
@@ -59,6 +61,7 @@ export async function loadComposerModels(): Promise<ComposerModel[]> {
     return [...new Set(models)].filter(id => !disabled.has(id)).map(modelId => ({
       providerId: provider.id, provider: provider.name, modelId,
       name: modelDisplayName(metadata?.[modelId]?.name || modelId),
+      contextLength: metadata?.[modelId]?.contextLength,
     }));
   });
 }

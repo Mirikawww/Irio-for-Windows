@@ -13,22 +13,49 @@ struct GenerationChunk {
     delta: Option<String>,
     #[allow(dead_code)]
     done: bool,
-    output_tokens: Option<u64>,
+    usage: TokenUsage,
 }
 
-fn output_token_count(protocol: Protocol, value: &Value) -> Option<u64> {
-    let paths: &[&str] = match protocol {
-        Protocol::ChatCompletions => &["/usage/completion_tokens", "/usage/output_tokens"],
-        Protocol::Responses => &["/response/usage/output_tokens", "/usage/output_tokens"],
-        Protocol::Anthropic => &["/usage/output_tokens", "/message/usage/output_tokens"],
-        Protocol::Gemini => &["/usageMetadata/candidatesTokenCount"],
-        Protocol::GeminiInteractions => &[
-            "/interaction/usage/output_tokens",
-            "/usage/output_tokens",
-            "/interaction/usage/output_token_count",
-        ],
-    };
-    paths.iter().find_map(|path| value.pointer(path).and_then(Value::as_u64))
+#[derive(Debug, Default, PartialEq, Eq)]
+struct TokenUsage {
+    input: Option<u64>,
+    output: Option<u64>,
+    total: Option<u64>,
+}
+
+impl TokenUsage {
+    fn read(protocol: Protocol, value: &Value) -> Self {
+        let data = match protocol {
+            Protocol::Responses => value.pointer("/response/usage"),
+            Protocol::Anthropic => value.pointer("/message/usage"),
+            Protocol::Gemini => value.get("usageMetadata"),
+            Protocol::GeminiInteractions => value.pointer("/interaction/usage"),
+            Protocol::ChatCompletions => None,
+        };
+        let Some(data) = data.or_else(|| value.get("usage")) else { return Self::default() };
+        let count = |names: &[&str]| names.iter().find_map(|name| data.get(*name)?.as_u64());
+        let mut input = count(&["prompt_tokens", "input_tokens", "promptTokenCount", "input_token_count", "total_input_tokens"]);
+        if protocol == Protocol::Anthropic {
+            input = input.map(|n| n.saturating_add(count(&["cache_creation_input_tokens"]).unwrap_or(0))
+                .saturating_add(count(&["cache_read_input_tokens"]).unwrap_or(0)));
+        }
+        Self {
+            input,
+            output: count(&["completion_tokens", "output_tokens", "candidatesTokenCount", "output_token_count", "total_output_tokens"]),
+            total: count(&["total_tokens", "totalTokenCount", "total_token_count"]).filter(|n| *n > 0),
+        }
+    }
+
+    fn merge(&mut self, next: Self) {
+        // Providers can report input at stream start and cumulative output at the end.
+        self.input = next.input.or(self.input);
+        self.output = next.output.or(self.output);
+        self.total = next.total.or(self.total);
+    }
+
+    fn context_tokens(&self) -> Option<u64> {
+        self.total.or_else(|| self.input?.checked_add(self.output?))
+    }
 }
 
 fn parse_generation_chunk(
@@ -56,7 +83,7 @@ fn parse_generation_chunk(
         .filter(|v| !v.is_empty())
         .unwrap_or(event);
     let mut chunk = GenerationChunk::default();
-    chunk.output_tokens = output_token_count(protocol, &value);
+    chunk.usage = TokenUsage::read(protocol, &value);
     match protocol {
         Protocol::ChatCompletions => {
             let choice = value
@@ -606,6 +633,8 @@ pub(crate) struct GenerationEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    context_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     decode_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     is_streamed: Option<bool>,
@@ -643,6 +672,7 @@ fn send_generation_event(
             delta,
             error,
             output_tokens: None,
+            context_tokens: None,
             decode_ms: None,
             is_streamed: (kind == "delta").then_some(true),
         })
@@ -653,7 +683,7 @@ fn send_generation_usage(
     channel: &tauri::ipc::Channel<GenerationEvent>,
     conversation_id: &str,
     request_id: &str,
-    output_tokens: u64,
+    usage: TokenUsage,
 ) -> Result<(), String> {
     channel
         .send(GenerationEvent {
@@ -662,7 +692,8 @@ fn send_generation_usage(
             kind: "usage".into(),
             delta: None,
             error: None,
-            output_tokens: Some(output_tokens),
+            output_tokens: usage.output,
+            context_tokens: usage.context_tokens(),
             decode_ms: None,
             is_streamed: None,
         })
@@ -690,7 +721,7 @@ async fn read_response_error(mut response: reqwest::Response) -> String {
 
 #[derive(Default)]
 struct StreamMetrics {
-    output_tokens: Option<u64>,
+    usage: TokenUsage,
     first_text_at: Option<Instant>,
     last_text_at: Option<Instant>,
 }
@@ -732,9 +763,7 @@ async fn consume_generation_frames(
                 return Ok(true);
             }
         };
-        if let Some(output_tokens) = chunk.output_tokens {
-            metrics.output_tokens = Some(output_tokens);
-        }
+        metrics.usage.merge(chunk.usage);
         if let Some(delta) = chunk.delta.filter(|delta| !delta.is_empty()) {
             metrics.record_text(received_at);
             send_generation_event(
@@ -755,7 +784,8 @@ async fn consume_generation_frames(
                 kind: "done".into(),
                 delta: None,
                 error: None,
-                output_tokens: metrics.output_tokens,
+                output_tokens: metrics.usage.output,
+                context_tokens: metrics.usage.context_tokens(),
                 decode_ms: metrics.decode_ms(),
                 is_streamed: Some(true),
             }).map_err(|_| "The chat view disconnected".to_owned())?;
@@ -827,8 +857,9 @@ async fn emit_json_response(
     let body = String::from_utf8(body).map_err(|_| "The model response was not valid UTF-8")?;
     let text = parse_generation_response(protocol, &body)?;
     if let Ok(value) = serde_json::from_str::<Value>(&body) {
-        if let Some(output_tokens) = output_token_count(protocol, &value) {
-            send_generation_usage(channel, conversation_id, request_id, output_tokens)?;
+        let usage = TokenUsage::read(protocol, &value);
+        if usage.output.is_some() || usage.context_tokens().is_some() {
+            send_generation_usage(channel, conversation_id, request_id, usage)?;
         }
     }
     if !text.is_empty() {
@@ -839,6 +870,7 @@ async fn emit_json_response(
             delta: Some(text),
             error: None,
             output_tokens: None,
+            context_tokens: None,
             decode_ms: None,
             is_streamed: Some(false),
         }).map_err(|_| "The chat view disconnected".to_owned())?;
@@ -1108,6 +1140,23 @@ mod tests {
     fn provider_json() -> Value {
         json!({"id":"example","name":"Example","protocol":"CHAT_COMPLETIONS","endpoint":"https://example.com","headers":[],"enabled":true})
     }
+    #[test]
+    fn context_usage_handles_provider_totals_and_cached_prompt_tokens() {
+        for (protocol, payload) in [
+            (Protocol::ChatCompletions, json!({"usage":{"prompt_tokens":70,"completion_tokens":30}})),
+            (Protocol::Responses, json!({"response":{"usage":{"total_tokens":100,"output_tokens":30}}})),
+            (Protocol::Anthropic, json!({"usage":{"input_tokens":10,"cache_read_input_tokens":50,"cache_creation_input_tokens":10,"output_tokens":30}})),
+            (Protocol::Gemini, json!({"usageMetadata":{"totalTokenCount":100,"candidatesTokenCount":20}})),
+            (Protocol::GeminiInteractions, json!({"interaction":{"usage":{"total_tokens":100}}})),
+        ] {
+            assert_eq!(TokenUsage::read(protocol, &payload).context_tokens(), Some(100));
+        }
+        let mut usage = TokenUsage::read(Protocol::Anthropic, &json!({"message":{"usage":{"input_tokens":70,"output_tokens":1}}}));
+        usage.merge(TokenUsage::read(Protocol::Anthropic, &json!({"usage":{"output_tokens":30}})));
+        assert_eq!(usage.context_tokens(), Some(100));
+        assert_eq!(TokenUsage::read(Protocol::Responses, &json!({"usage":{"output_tokens":30}})).context_tokens(), None);
+    }
+
     #[test]
     fn generation_stream_parser_extracts_openai_chat_delta_and_finish() {
         let chunk = parse_generation_chunk(
@@ -1511,6 +1560,33 @@ mod tests {
             assert_eq!(values[1]["delta"], if streaming { "first" } else { "whole" });
             assert_eq!(values[0]["conversationId"], "chat-fixture");
             assert_eq!(values[2]["kind"], "done");
+        }
+    }
+
+    #[test]
+    fn context_totals_reach_the_client_for_json_and_streams() {
+        for (streaming, content_type, body) in [
+            (true, "text/event-stream", b"data: {\"choices\":[],\"usage\":{\"total_tokens\":48,\"completion_tokens\":8}}\n\ndata: [DONE]\n\n".as_slice()),
+            (false, "application/json", br#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":40,"completion_tokens":8}}"#.as_slice()),
+        ] {
+            let (url, server) = fixture_response(content_type, body);
+            let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+            let received = events.clone();
+            let channel = tauri::ipc::Channel::<GenerationEvent>::new(move |body| {
+                if let tauri::ipc::InvokeResponseBody::Json(text) = body {
+                    received.lock().unwrap().push(serde_json::from_str(&text).unwrap());
+                }
+                Ok(())
+            });
+            tauri::async_runtime::block_on(async {
+                let response = generation_client().unwrap().post(url).json(&json!({})).send().await.unwrap();
+                consume_generation_response(response, Protocol::ChatCompletions, streaming, &channel, "chat", "request").await.unwrap();
+            });
+            server.join().unwrap();
+            let events = events.lock().unwrap();
+            let usage = events.iter().find(|event| event["contextTokens"] == 48).unwrap();
+            assert_eq!(usage["outputTokens"], 8);
+            assert_eq!(usage["kind"], if streaming { "done" } else { "usage" });
         }
     }
 
