@@ -68,3 +68,42 @@ test('only the pinned heading has a pin icon and each group offers the matching 
     assert.equal(rest.match(/aria-haspopup="menu"/g).length, 2);
   }
 });
+
+const motion = {};
+new Function('exports', ts.transpileModule(require('node:fs').readFileSync('src/conversationListMotion.ts', 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText)(motion);
+
+for (const [name, start, end] of [['pin', 200, 40], ['unpin', 40, 200], ['reduced', 200, 40]]) {
+  test(name + ': moves the remounted conversation between the measured positions', async () => {
+    let committed = false, removed = false, flight, options, finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    const ghost = {
+      style: {}, removeAttribute() {}, setAttribute() {}, remove() { removed = true; },
+      animate(frames, timing) { flight = frames; options = timing; return { finished }; },
+    };
+    const row = top => ({
+      dataset: { chatId: 'target' }, closest: () => null, scrollIntoView() {},
+      getBoundingClientRect: () => ({ top, left: 8, width: 220 }), cloneNode: () => ghost, animate() {},
+    });
+    const root = {
+      dataset: {}, closest: () => name !== 'reduced', getAnimations: () => [],
+      querySelectorAll: selector => selector === '.conversation-group' ? [] : [row(committed ? end : start)],
+      getBoundingClientRect: () => ({ top: 0, left: 0 }), append() {},
+    };
+    motion.moveConversation(root, 'target', () => { committed = true; });
+    assert.ok(committed);
+    if (name !== 'reduced') {
+      assert.equal(root.dataset.movingChat, 'target');
+      assert.equal(removed, false);
+      assert.ok(options.duration > 200 && options.duration < 400);
+    }
+    finish();
+    await Promise.resolve();
+    assert.deepEqual(root.dataset, {});
+    if (name === 'reduced') return assert.equal(flight, undefined);
+    assert.equal(flight[0].translate, '0px ' + (start - end) + 'px');
+    assert.equal(ghost.style.top, end + 'px');
+    assert.ok(removed);
+  });
+}

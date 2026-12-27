@@ -910,10 +910,35 @@ main {
 
 .conversation-list > [aria-current="page"] { z-index: 1; }
 
+.chat-navigation[data-moving-chat] .conversation-group,
+.chat-navigation[data-moving-chat] .conversation-list > button { transition: none; }
+
+.chat-navigation[data-moving-chat] .conversation-group .settings-entry:not([aria-current]) {
+  background: transparent;
+}
+
+.chat-navigation[data-moving-chat] .conversation-heading .settings-entry:not(:focus-visible),
+.chat-navigation[data-moving-chat] .conversation-list .settings-entry:not([aria-current]) > span {
+  color: var(--muted-foreground-color);
+}
+
+.chat-navigation > .moving-conversation {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--chrome-surface);
+}
+
+.chat-navigation > .moving-conversation[aria-current="page"] {
+  background: color-mix(in srgb, CanvasText 14%, var(--chrome-surface));
+}
+
+.chat-navigation > .moving-conversation,
 .conversation-list > .settings-entry {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.chat-navigation > .moving-conversation > span,
 .conversation-list > .settings-entry > span {
   min-inline-size: 0;
   overflow: clip;

@@ -59,7 +59,7 @@ export function ConversationGroup({ pinned, title, untitled, language, chats, cu
       </h2>
       <nav id={id} className="conversation-list" data-tauri-drag-region ref={listRef} aria-label={title} inert={!expanded}>
         {chats.map(chat => (
-          <SettingsEntry key={chat.id} leading={null} aria-current={chat.id === currentId ? "page" : undefined}
+          <SettingsEntry key={chat.id} data-chat-id={chat.id} leading={null} aria-current={chat.id === currentId ? "page" : undefined}
             aria-haspopup="menu" data-menu-open={target === chat.id || undefined}
             onContextMenu={event => showMenu(event, chat)} onClick={() => onOpen(chat)}>
             {chat.title || untitled}

@@ -7,7 +7,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { version as packageVersion } from "../package.json";
 import { captureDraft, flyMessage, messageFlightDuration, shouldAnimateMessageEntry } from "./messageSendMotion";
-import { captureConversationList } from "./conversationListMotion";
+import { captureConversationList, moveConversation } from "./conversationListMotion";
 import { appendAssistantDelta, applyGenerationEvent } from "./generationState";
 import type { GenerationEvent } from "./generationState";
 import { prepareGenerationMessages } from "./generationRequest";
@@ -513,9 +513,12 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
 
   function togglePin(chat: Conversation) {
     const pinnedAt = chat.pinnedAt ? undefined : Date.now();
-    updateConversationById(chat.id, current => ({ ...current, pinnedAt }));
-    if (pinnedAt) setPinnedExpanded(true);
-    else setConversationsExpanded(true);
+    const root = conversationList.current?.closest<HTMLElement>(".chat-navigation") ?? null;
+    moveConversation(root, chat.id, () => flushSync(() => {
+      updateConversationById(chat.id, current => ({ ...current, pinnedAt }));
+      if (pinnedAt) setPinnedExpanded(true);
+      else setConversationsExpanded(true);
+    }));
     if (!chat.messages.length) return;
     void setConversationPin(chat.id, pinnedAt).catch(() => {
       updateConversationById(chat.id, current => current.pinnedAt === pinnedAt
