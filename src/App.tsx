@@ -13,7 +13,7 @@ import type { GenerationEvent } from "./generationState";
 import { prepareGenerationMessages } from "./generationRequest";
 
 import { nextReleaseState, releaseHistory, releaseStateKey } from "./whatsNew";
-import { UpdateIndicator, UpdatePreview } from "./UpdateIndicator";
+import { UpdateIndicator } from "./UpdateIndicator";
 import { selectedMathSource } from "./mathClipboard";
 import { useModelSelection } from "./modelSelection";
 import { appendMessage, loadConversations, newConversation, saveConversation } from "./conversations";
@@ -1041,8 +1041,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           </Button>
         )}
         <div className="window-drag-region" data-tauri-drag-region>
-          {import.meta.env.DEV ? <UpdatePreview language={language} /> :
-            desktop && versionReady && <UpdateIndicator language={language} version={version} />}
+          {desktop && versionReady && <UpdateIndicator language={language} version={version} />}
         </div>
       </header>
       <div className="window-drag-strip" data-tauri-drag-region />

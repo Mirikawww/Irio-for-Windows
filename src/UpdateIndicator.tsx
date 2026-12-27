@@ -59,18 +59,6 @@ function UpdateButton({ language, phase, percent, onAction }: {
   );
 }
 
-export function UpdatePreview({ language }: { language: Language }) {
-  const [percent, setPercent] = useState<number | null>(null);
-  const phase = percent === null ? "ready" : percent === 100 ? "downloaded" : "downloading";
-  useEffect(() => {
-    if (phase !== "downloading") return;
-    const timer = window.setInterval(() => setPercent(p => p === null ? null : Math.min(100, p + 1)), 120);
-    return () => window.clearInterval(timer);
-  }, [phase]);
-  return <UpdateButton language={language} phase={phase} percent={percent}
-    onAction={() => setPercent(phase === "ready" ? 0 : null)} />;
-}
-
 export function UpdateIndicator({ language, version }: { language: Language; version: string }) {
   const [channel, setChannel] = useState(readStoredUpdateChannel);
   const [update, setUpdate] = useState<Update | null>(null);

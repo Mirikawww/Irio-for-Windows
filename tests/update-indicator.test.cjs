@@ -13,7 +13,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function mount(invoke, preview = false) {
+function mount(invoke) {
   const slots = [], events = new Map(), timers = new Set();
   let cursor;
   const hooks = {
@@ -43,7 +43,7 @@ function mount(invoke, preview = false) {
   const api = {};
   new Function('exports', 'require', 'window', 'document', compiled)(api, name => modules[name], env, env);
   return {
-    render() { cursor = 0; return (preview ? api.UpdatePreview : api.UpdateIndicator)({ language: 'zh', version: '1.0.0' }); },
+    render() { cursor = 0; return api.UpdateIndicator({ language: 'zh', version: '1.0.0' }); },
     tick() { for (const cb of timers) cb(); },
     change(detail) { events.get('channel')({ detail }); },
     progress(version, received, total) { events.get('windows-build-download')?.({ payload: { version, kind: 'progress', received, total } }); },
@@ -51,17 +51,19 @@ function mount(invoke, preview = false) {
 }
 
 const available = { updateAvailable: true, latestVersion: '2.0.0', downloaded: false };
-test('preview can cancel, complete and reset without any IPC', () => {
-  const h = mount(() => assert.fail('unexpected IPC'), true);
-  h.render().onAction();
-  h.render(); h.tick();
-  assert.equal(h.render().percent, 1);
-  h.render().onAction();
-  assert.equal(h.render().phase, 'ready');
-  h.render().onAction(); h.render();
-  for (let i = 0; i < 100; i++) h.tick();
-  assert.equal(h.render().phase, 'downloaded');
-  h.render().onAction();
+test('stays hidden until a channel check finds a published update', async () => {
+  let published = false;
+  const h = mount(async (command, args) => {
+    assert.equal(command, 'check_windows_update');
+    assert.deepEqual(args, { currentVersion: '1.0.0', channel: 'release' });
+    return published ? available : { updateAvailable: false };
+  });
+  assert.equal(h.render(), null);
+  await Promise.resolve();
+  assert.equal(h.render(), null);
+  published = true;
+  h.tick();
+  await Promise.resolve();
   assert.equal(h.render().phase, 'ready');
 });
 
