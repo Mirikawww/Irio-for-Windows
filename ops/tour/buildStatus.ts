@@ -80,10 +80,3 @@ export function buildStatusDetail(build: WindowsBuildStatus, language: "zh" | "e
   if (build.version) lines.push(build.version);
   return lines.join("\n");
 }
-
-export function buildArtifactDownloadUrl(version: string | null) {
-  if (version && /^[0-9A-Za-z.-]+$/.test(version)) {
-    return `https://api.relithy.space/windows-build/artifacts/${encodeURIComponent(`Irio for Windows-${version}.msi`)}`;
-  }
-  return "https://api.relithy.space/windows-build";
-}

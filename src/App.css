@@ -56,7 +56,7 @@ body {
   background: var(--content-surface);
 }
 
-[data-sidebar-collapsed="true"] .window-drag-region {
+[data-sidebar-collapsed="true"][data-sidebar-preview="false"] .window-drag-region {
   display: none;
 }
 
@@ -156,6 +156,7 @@ body {
   --navigation-inline-inset: calc(var(--sidebar-inline-inset) - 4px);
   --settings-entry-leading-padding: 10px;
   --navigation-icon-size: 16px;
+  --navigation-icon-gap: 9px;
   --sidebar-content-padding: 12px;
   --settings-heading-inset: 30px;
   --settings-section-gap: 36px;
@@ -220,6 +221,11 @@ body {
   transform: translateX(0);
   opacity: 1;
   pointer-events: auto;
+}
+
+[data-sidebar-preview="true"] .sidebar-header {
+  box-sizing: border-box;
+  container-type: inline-size;
 }
 
 [data-sidebar-preview="true"] .sidebar-header > .icon-button:not(:hover) {
@@ -788,7 +794,7 @@ main {
 
 .settings-navigation > .settings-entry {
   grid-template-columns: var(--navigation-icon-size) minmax(0, 1fr);
-  column-gap: 9px;
+  column-gap: var(--navigation-icon-gap);
 }
 
 .chat-navigation {

@@ -13,7 +13,7 @@ import type { GenerationEvent } from "./generationState";
 import { prepareGenerationMessages } from "./generationRequest";
 
 import { nextReleaseState, releaseHistory, releaseStateKey } from "./whatsNew";
-import { BuildStatusIndicator } from "./BuildStatusIndicator";
+import { UpdateIndicator, UpdatePreview } from "./UpdateIndicator";
 import { selectedMathSource } from "./mathClipboard";
 import { useModelSelection } from "./modelSelection";
 import { appendMessage, loadConversations, newConversation, saveConversation } from "./conversations";
@@ -1013,7 +1013,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       style={{ gridTemplateColumns: `${collapsed ? 0 : sidebarWidth}px minmax(0, 1fr)` }}
       onMouseUpCapture={handleMouseBack}
     >
-      <header className="sidebar-header" data-tauri-drag-region>
+      <header className="sidebar-header" data-tauri-drag-region style={sidebarPreview ? { width: sidebarWidth } : undefined}>
         <Button
           ref={toggleRef}
           variant="icon"
@@ -1041,7 +1041,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           </Button>
         )}
         <div className="window-drag-region" data-tauri-drag-region>
-          {desktop && <BuildStatusIndicator language={language} reducedMotion={reducedMotion} />}
+          {import.meta.env.DEV ? <UpdatePreview language={language} /> :
+            desktop && versionReady && <UpdateIndicator language={language} version={version} />}
         </div>
       </header>
       <div className="window-drag-strip" data-tauri-drag-region />

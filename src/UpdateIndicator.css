@@ -1,0 +1,77 @@
+.sidebar-update {
+  --update-stroke: 1.5px;
+  --icon-inset: calc(16px * 5 / 24 - var(--update-stroke) / 2);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: none;
+  height: var(--sidebar-button-size);
+  margin-inline-end: var(--navigation-inline-inset);
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--settings-control-radius);
+  background-color: color-mix(in srgb, CanvasText 9%, transparent);
+  color: CanvasText;
+  font: 500 12px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+@container sidebar-header (width < 140px) {
+  .sidebar-update { margin-inline-end: 5px; font-size: 11px; padding-inline: 3px; }
+}
+
+.sidebar-update svg.lucide { stroke: currentColor; stroke-width: var(--update-stroke); }
+.sidebar-update:focus-visible { outline: 2px solid var(--focus-ring-color); }
+.sidebar-update:disabled { cursor: default; opacity: 0.6; }
+
+.update-label {
+  position: relative;
+  display: grid;
+  grid-template-columns: 0fr;
+  margin-inline-start: 0;
+  overflow: clip;
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.update-reference { min-inline-size: 0; visibility: hidden; }
+.update-reference > span {
+  display: inline-block;
+  padding-inline-end: max(0px, var(--icon-inset) - var(--text-end-space, 0px));
+}
+
+.update-action,
+.update-label [role="progressbar"] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.update-label [role="progressbar"] { font-size: 0.83em; }
+
+.sidebar-update:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, CanvasText 15%, transparent);
+}
+
+[data-motion="full"] .sidebar-update {
+  transition: background-color 140ms ease-out;
+}
+
+.sidebar-update:is(:hover, :focus-visible, :not([data-phase="ready"])) .update-label {
+  grid-template-columns: 1fr;
+  margin-inline-start: var(--navigation-icon-gap);
+  opacity: 1;
+}
+
+.sidebar-update[data-phase="downloading"]:not(:hover):not(:focus-visible) .update-action,
+.sidebar-update:is(:hover, :focus-visible) [role="progressbar"] { opacity: 0; }
+
+[data-motion="full"] .update-label {
+  transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    margin-inline-start 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease-out;
+}
+
+[data-motion="full"] .update-label > span { transition: opacity 110ms ease-out; }

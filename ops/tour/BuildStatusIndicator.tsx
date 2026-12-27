@@ -1,11 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 import { ArrowDown, Download } from "lucide-react";
-import type { Language } from "./appearance";
-import { readStoredUpdateChannel, updateChannelChangedEvent, type UpdateChannel } from "./updateChannel";
 import {
-  buildArtifactDownloadUrl,
   buildProgressFraction,
   buildSegmentFill,
   buildStageCount,
@@ -17,29 +12,9 @@ import {
   clampBuildProgress,
   isBuildActive,
 } from "./buildStatus";
-import type { WindowsBuildStatus } from "./buildStatus";
 import "./BuildStatusIndicator.css";
 
-const activeRefreshMs = 8000;
-const idleRefreshMs = 60000;
-const readyPromptDelayMs = 3000;
-const downloadEventName = "windows-build-download";
 const ringRadius = 5.5;
-
-type DownloadState =
-  | { kind: "idle" }
-  | { kind: "downloading"; received: number; total: number | null }
-  | { kind: "done"; path?: string }
-  | { kind: "error"; message: string };
-
-type DownloadEventPayload = {
-  kind: "progress" | "done" | "error" | "cancelled";
-  version: string;
-  received: number;
-  total: number | null;
-  path?: string | null;
-  message?: string | null;
-};
 
 // Steps the integer percentage by exactly +/-1 at a time; never skips integers.
 function useSteppedDownloadPercent(target: number, active: boolean, reducedMotion: boolean) {
@@ -85,155 +60,17 @@ function DownloadRing({ percent, className = "" }: { percent: number; className?
   );
 }
 
-async function openExternal(url: string) {
-  if (!isTauri()) {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  try {
-    await invoke("plugin:opener|open_url", { url });
-  } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-}
+export function BuildStatusIndicator({language,reducedMotion,frame}) {
+  const progressSteps = [0,8,16,32,51,66,77,93,100];
+  const readyPrompt = frame >= progressSteps.length - 1;
+  const build = {progress:progressSteps[frame] ?? 100,status:readyPrompt?'success':frame?'running':'queued',
+    version:readyPrompt?'0.1.0-nightly.26122501':null, phase:''};
+  const isDownloading=frame>=9 && frame<16;
+  const download={kind:frame>=16?'done':isDownloading?'downloading':'idle'};
+  const displayPct=useSteppedDownloadPercent([12,28,49,66,82,96,100][frame-9]??0,isDownloading,reducedMotion);
+  const actionError='';
+  const startDownload=()=>{},cancelDownload=()=>{},runInstallerAction=()=>{};
 
-export function BuildStatusIndicator({ language, reducedMotion }: { language: Language; reducedMotion: boolean }) {
-  const [channel, setChannel] = useState<UpdateChannel>(() => readStoredUpdateChannel());
-  const [build, setBuild] = useState<WindowsBuildStatus | null>(null);
-  const [readyPrompt, setReadyPrompt] = useState(false);
-  const [download, setDownload] = useState<DownloadState>({ kind: "idle" });
-  const [actionError, setActionError] = useState("");
-  const versionRef = useRef<string | null>(null);
-  versionRef.current = build?.version ?? null;
-
-  useEffect(() => {
-    const onChannelChanged = (event: Event) => {
-      const next = (event as CustomEvent<UpdateChannel>).detail;
-      setChannel(next || readStoredUpdateChannel());
-    };
-    window.addEventListener(updateChannelChangedEvent, onChannelChanged);
-    return () => window.removeEventListener(updateChannelChangedEvent, onChannelChanged);
-  }, []);
-
-  useEffect(() => {
-    if (!isTauri()) {
-      setBuild(null);
-      return;
-    }
-    let active = true;
-    let running = false;
-    let timer: number | undefined;
-    let latest: WindowsBuildStatus | null = null;
-
-    const schedule = () => {
-      window.clearTimeout(timer);
-      const delay = channel === "nightly" && document.visibilityState === "visible" && latest && isBuildActive(latest.status)
-        ? activeRefreshMs
-        : idleRefreshMs;
-      timer = window.setTimeout(() => { void refresh(); }, delay);
-    };
-
-    const refresh = async () => {
-      if (!active || running) return;
-      running = true;
-      try {
-        const next = await invoke<WindowsBuildStatus | null>("fetch_windows_build_status", { channel });
-        if (!active) return;
-        latest = next;
-        setBuild(next);
-      } catch {
-        // Keep the last known status when a refresh fails.
-      } finally {
-        running = false;
-        if (active) schedule();
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        window.clearTimeout(timer);
-        void refresh();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    void refresh();
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [channel]);
-
-  useEffect(() => {
-    if (!isTauri() || channel !== "nightly") return;
-    let disposed = false;
-    const unlistenPromise = listen<DownloadEventPayload>(downloadEventName, (event) => {
-      if (disposed) return;
-      const payload = event.payload;
-      if (!payload || payload.version !== versionRef.current) return;
-      if (payload.kind === "progress") {
-        setActionError("");
-        setDownload({ kind: "downloading", received: payload.received, total: payload.total ?? null });
-      } else if (payload.kind === "done") {
-        setActionError("");
-        setDownload({ kind: "done", path: payload.path ?? undefined });
-      } else if (payload.kind === "cancelled") {
-        setDownload((prev) => (prev.kind === "downloading" ? { kind: "idle" } : prev));
-      } else if (payload.kind === "error") {
-        setDownload((prev) => (prev.kind === "downloading" ? { kind: "error", message: payload.message || "下载失败" } : prev));
-      }
-    });
-    return () => {
-      disposed = true;
-      void unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, [channel]);
-
-  if (!build || (channel !== "nightly" && build.status !== "success")) return null;
-
-  const buildStatus = build?.status;
-  const buildVersion = build?.version;
-  const prevBuildRef = useRef<{ status: string; version: string | null } | null>(null);
-  useEffect(() => {
-    if (!buildStatus) return;
-    const prev = prevBuildRef.current;
-    prevBuildRef.current = { status: buildStatus, version: buildVersion ?? null };
-
-    if (buildStatus !== "success") {
-      setReadyPrompt(false);
-      return;
-    }
-
-    // Only show the 3s "Build succeeded" interlude when a build we watched actively
-    // transitions to success. On startup or unchanged polls of an already-finished
-    // build, switch straight to the persistent New version state.
-    const justFinished = prev
-      && (prev.status === "queued" || prev.status === "running")
-      && prev.version === buildVersion;
-
-    if (!justFinished) {
-      setReadyPrompt(true);
-      return;
-    }
-
-    setReadyPrompt(false);
-    const timer = window.setTimeout(() => setReadyPrompt(true), readyPromptDelayMs);
-    return () => window.clearTimeout(timer);
-  }, [buildStatus, buildVersion]);
-
-  useEffect(() => {
-    setDownload({ kind: "idle" });
-    setActionError("");
-  }, [buildVersion]);
-
-  const isDownloading = download.kind === "downloading";
-  const targetDownloadPct = isDownloading && download.total && download.total > 0
-    ? Math.round(clampBuildProgress((download.received / download.total) * 100))
-    : 0;
-  const displayPct = useSteppedDownloadPercent(targetDownloadPct, isDownloading, reducedMotion);
-
-  if (!build) return null;
   const zh = language === "zh";
   const progress = clampBuildProgress(build.progress);
   const percent = Math.round(progress);
@@ -243,7 +80,7 @@ export function BuildStatusIndicator({ language, reducedMotion }: { language: La
   const stageIndex = buildStageIndex(progress);
   const label = buildStatusLabel(build.status, language);
   const progressLabel = zh ? "Nightly 构建进度" : "Nightly build progress";
-  const downloadUrl = buildArtifactDownloadUrl(build.version);
+
   const showReady = build.status === "success" && readyPrompt;
 
   const iconMode = isDownloading
@@ -262,41 +99,6 @@ export function BuildStatusIndicator({ language, reducedMotion }: { language: La
     if (index !== stageIndex) return false;
     if (active) return true;
     return interrupted;
-  };
-
-  const startDownload = async () => {
-    if (!build.version || isDownloading) return;
-    setActionError("");
-    if (!isTauri()) {
-      await openExternal(downloadUrl);
-      return;
-    }
-    setDownload({ kind: "downloading", received: 0, total: null });
-    try {
-      const saved = await invoke<string>("download_windows_build", { version: build.version });
-      setDownload((prev) => (prev.kind === "downloading" ? { kind: "done", path: saved } : prev));
-    } catch (error) {
-      setDownload((prev) => {
-        if (prev.kind !== "downloading") return prev;
-        const message = String(error ?? "");
-        if (message.includes("取消")) return { kind: "idle" };
-        return { kind: "error", message: message || "下载失败" };
-      });
-    }
-  };
-
-  const cancelDownload = () => {
-    if (isTauri()) void invoke("cancel_windows_build_download").catch(() => {});
-  };
-
-  const runInstallerAction = async (command: "install_windows_build" | "reveal_windows_build") => {
-    if (!build.version || !isTauri()) return;
-    setActionError("");
-    try {
-      await invoke(command, { version: build.version });
-    } catch (error) {
-      setActionError(String(error ?? ""));
-    }
   };
 
   return (

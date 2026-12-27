@@ -2,31 +2,12 @@
 export default {
   name: 'offline-tour', enforce: 'pre',
   transform(code, id) {
-    if (id.endsWith('/src/BuildStatusIndicator.tsx')) {
-      code = code.replaceAll('\r\n', '\n');
-      const start = code.indexOf('export function BuildStatusIndicator(');
-      const view = code.indexOf('  if (!build) return null;', start);
-      const actions = code.indexOf('  const startDownload = async', view);
-      const render = code.indexOf('  return (\n    <div\n      className="window-build-status"', actions);
-      if (start < 0 || view < start || actions < view || render < actions) throw Error('Build indicator changed');
-      return code.slice(0,start) + `export function BuildStatusIndicator({language,reducedMotion,frame}) {
-        const progressSteps = [0,8,16,32,51,66,77,93,100];
-        const readyPrompt = frame >= progressSteps.length - 1;
-        const build = {progress:progressSteps[frame] ?? 100,status:readyPrompt?'success':frame?'running':'queued',
-          version:readyPrompt?'0.1.0-nightly.26122501':null, phase:''};
-        const isDownloading=frame>=9 && frame<16;
-        const download={kind:frame>=16?'done':isDownloading?'downloading':'idle'};
-        const displayPct=useSteppedDownloadPercent([12,28,49,66,82,96,100][frame-9]??0,isDownloading,reducedMotion);
-        const actionError='';
-        const startDownload=()=>{},cancelDownload=()=>{},runInstallerAction=()=>{};
-      ` + code.slice(view,actions) + code.slice(render);
-    }
     if (!id.endsWith('/src/WhatsNewDialog.tsx')) return;
     return `import {DemoPointer} from '../ops/tour/DemoPointer';
       import {ExtraPreview} from '../ops/tour/ExtraPreview';
       import {Alert,SettingsCard,SettingsRow,SettingsDropdown} from './components';
       import {updateChannels,updateChannelLabels} from './updateChannel';
-      import {BuildStatusIndicator} from './BuildStatusIndicator';
+      import {BuildStatusIndicator} from '../ops/tour/BuildStatusIndicator';
       function ChannelDemo({frame,zh}) {
         const card = useRef(null);
         const open=frame===1 || frame===2;
