@@ -107,6 +107,15 @@ body {
   background: var(--content-surface);
   border-end-start-radius: var(--settings-control-radius);
   overflow: clip;
+  opacity: 0;
+}
+
+[data-motion="full"] .window-controls {
+  transition: opacity 140ms ease-out;
+}
+
+.window-controls:is(:hover, :has(:focus-visible)) {
+  opacity: 1;
 }
 
 .window-controls button {
