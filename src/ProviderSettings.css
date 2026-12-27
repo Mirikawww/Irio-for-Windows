@@ -556,15 +556,7 @@
   line-height: 1.25;
 }
 .provider-delete-dialog .provider-confirm-delete.personal-button {
-  border-color: transparent;
-  background: light-dark(#b42318, #ff8b8b);
-  color: light-dark(#ffffff, #1b1b1b);
-}
-.provider-delete-dialog .provider-confirm-delete.personal-button:enabled:hover {
-  background: light-dark(#912018, #ffaaaa);
-}
-.provider-delete-dialog .provider-confirm-delete.personal-button:enabled:active {
-  background: light-dark(#751a13, #f97070);
+  color: light-dark(#aa2424, #ff8b8b);
 }
 .provider-delete-dialog .provider-confirm-delete.personal-button:disabled { opacity: .5; cursor: default; }
 @media (forced-colors: active) {

@@ -25,18 +25,22 @@ function contrast(first, second) {
 const selector = ".provider-delete-dialog .provider-confirm-delete.personal-button";
 const normal = declarations(selector);
 const foregrounds = themeColors(normal, "color");
-for (const [state, rule] of [
-  ["normal", normal],
-  ["hover", declarations(selector + ":enabled:hover")],
-  ["active", declarations(selector + ":enabled:active")],
+const controls = fs.readFileSync(path.join(__dirname, "../src/components/Controls.css"), "utf8");
+assert.doesNotMatch(normal, /background|border-color/, "Inherit the neutral button surface and border");
+assert.ok(!css.includes(selector + ":enabled:hover {") && !css.includes(selector + ":enabled:active {"));
+assert.match(controls, /\.personal-button,\s*\.personal-text-actions \{[^}]*background: transparent;/);
+assert.match(controls, /\.personal-button:not\(:disabled\):hover \{\s*background: color-mix\(in srgb, CanvasText 9%, Canvas\);/);
+for (const [state, backgrounds] of [
+  ["normal", ["#ffffff", "#121212"]],
+  ["hover", ["#e8e8e8", "#272727"]],
 ]) {
-  for (const [index, background] of themeColors(rule, "background").entries()) {
+  for (const [index, background] of backgrounds.entries()) {
     const theme = index === 0 ? "light" : "dark";
-    const textRatio = contrast(foregrounds[index], background);
-    assert.ok(textRatio >= 4.5, `${theme} ${state} text contrast ${textRatio}`);
-    const canvas = index === 0 ? "#ffffff" : "#121212";
-    assert.ok(contrast(background, canvas) >= 3, `${theme} ${state} control contrast`);
-    console.log(`PASS ${theme} ${state} delete button text contrast ${textRatio.toFixed(2)}:1`);
+    const [red, green, blue] = foregrounds[index].slice(1).match(/../g).map(part => parseInt(part, 16));
+    assert.ok(red > green && red > blue, "Delete label must be red");
+    const ratio = contrast(foregrounds[index], background);
+    assert.ok(ratio >= 4.5, theme + " " + state + " text contrast " + ratio);
+    console.log("PASS", theme, state, "delete text contrast", ratio.toFixed(2));
   }
 }
 const buttons = declarations(".provider-delete-dialog .personal-button");
