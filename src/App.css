@@ -798,6 +798,22 @@ main {
   transform: rotate(-90deg);
 }
 
+[data-motion="full"] .chat-navigation {
+  --conversation-toggle: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-motion="full"] .chat-navigation:has(.conversation-list[inert]) {
+  --conversation-toggle: 190ms cubic-bezier(0.4, 0, 0.4, 1);
+}
+
+[data-motion="full"] .conversation-heading svg {
+  transition: transform var(--conversation-toggle);
+}
+
+[data-motion="full"] .conversation-list {
+  transition: clip-path var(--conversation-toggle);
+}
+
 .conversation-list[inert] {
   clip-path: inset(0 0 100%);
   pointer-events: none;
