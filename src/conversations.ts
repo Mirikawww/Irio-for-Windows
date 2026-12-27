@@ -1,7 +1,15 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Message } from "./ChatMessage";
 
-export type Conversation = { id: string; messages: Message[]; title: string };
+export type Conversation = { id: string; pinnedAt?: number; messages: Message[]; title: string };
+
+export function groupConversations(chats: Conversation[]) {
+  const pinned: Conversation[] = [];
+  const regular: Conversation[] = [];
+  for (const chat of chats) (chat.pinnedAt ? pinned : regular).push(chat);
+  pinned.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
+  return { pinned, regular };
+}
 
 export function newConversation(): Conversation {
   return { id: crypto.randomUUID(), messages: [], title: "" };
@@ -72,6 +80,15 @@ function enqueueWrite(id: string, write: (store: IDBObjectStore) => void): Promi
 export function saveConversation(chat: Conversation): Promise<void> {
   if (!chat.messages.length) return Promise.resolve();
   return enqueueWrite(chat.id, store => store.put({ ...chat, updatedAt: Date.now() }));
+}
+
+export function setConversationPin(id: string, pinnedAt: number | undefined) {
+  return enqueueWrite(id, store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      if (request.result) store.put({ ...request.result, pinnedAt });
+    };
+  });
 }
 
 export function deleteConversation(id: string) {

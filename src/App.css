@@ -814,6 +814,11 @@ main {
   min-inline-size: 0;
 }
 
+.conversation-group[data-pinned="true"] {
+  flex: none;
+  max-block-size: 45%;
+}
+
 .conversation-group[data-expanded="false"] { grid-template-rows: max-content minmax(0, 0fr); }
 
 .conversation-menu.provider-more-menu {

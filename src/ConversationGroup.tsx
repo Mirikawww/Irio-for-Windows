@@ -1,31 +1,31 @@
 import { useRef, useState, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Pin } from "lucide-react";
 import { SettingsEntry } from "./components";
 import type { Conversation } from "./conversations";
 import type { Language } from "./appearance";
 
 export const conversationActions = {
   zh: {
-    remove: "删除对话", confirm: "删除", cancel: "取消",
+    pinned: "置顶", pin: "置顶", unpin: "取消置顶", remove: "删除对话", confirm: "删除", cancel: "取消",
     deleteMessage: (name: string) => `确定删除「${name}」？此操作无法撤销。`,
     deleteError: "无法删除对话，请重试",
   },
   en: {
-    remove: "Delete conversation", confirm: "Delete", cancel: "Cancel",
+    pinned: "Pinned", pin: "Pin", unpin: "Unpin", remove: "Delete conversation", confirm: "Delete", cancel: "Cancel",
     deleteMessage: (name: string) => `Delete “${name}”? This cannot be undone.`,
     deleteError: "Could not delete the conversation. Try again.",
   },
 };
 
-export function ConversationGroup({ title, untitled, language, chats, currentId, expanded, listRef,
-  onToggle, onOpen, onDelete }: {
-  title: string; untitled: string; language: Language; chats: Conversation[];
+export function ConversationGroup({ pinned, title, untitled, language, chats, currentId, expanded, listRef,
+  onToggle, onOpen, onPin, onDelete }: {
+  pinned: boolean; title: string; untitled: string; language: Language; chats: Conversation[];
   currentId: string; expanded: boolean; listRef: RefObject<HTMLElement | null>;
   onToggle: () => void; onOpen: (chat: Conversation) => void;
-  onDelete: (chat: Conversation) => void;
+  onPin: (chat: Conversation) => void; onDelete: (chat: Conversation) => void;
 }) {
-  const id = "conversation-list";
+  const id = pinned ? "pinned-conversation-list" : "conversation-list";
   const copy = conversationActions[language];
   const menu = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<string>();
@@ -49,9 +49,10 @@ export function ConversationGroup({ title, untitled, language, chats, currentId,
   }
 
   return (
-    <section className="conversation-group" data-expanded={expanded}>
+    <section className="conversation-group" data-pinned={pinned} data-expanded={expanded}>
       <h2 className="conversation-heading">
         <button type="button" className="settings-entry" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
+          {pinned && <Pin size={14} aria-hidden="true" />}
           {title}
           <ChevronDown className="conversation-chevron" size={14} aria-hidden="true" />
         </button>
@@ -68,7 +69,17 @@ export function ConversationGroup({ title, untitled, language, chats, currentId,
       <div ref={menu} className="provider-more-menu conversation-menu" popover="auto" role="menu"
         aria-label={selected?.title || untitled}
         onToggle={event => { if (!event.currentTarget.matches(":popover-open")) setTarget(undefined); }}
-        >
+        onKeyDown={event => {
+          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const items = event.currentTarget.querySelectorAll("button");
+          const first = event.key === "Home" || (event.key !== "End" && document.activeElement !== items[0]);
+          items[first ? 0 : 1].focus();
+        }}>
+        <button type="button" role="menuitem" className="settings-entry" onClick={() => {
+          menu.current?.hidePopover();
+          if (selected) onPin(selected);
+        }}>{pinned ? copy.unpin : copy.pin}</button>
         <button type="button" role="menuitem" className="settings-entry" onClick={() => {
           menu.current?.hidePopover();
           if (selected) onDelete(selected);

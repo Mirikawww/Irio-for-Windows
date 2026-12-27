@@ -18,7 +18,7 @@ import { selectedMathSource } from "./mathClipboard";
 import { useModelSelection } from "./modelSelection";
 import { ConversationGroup, conversationActions } from "./ConversationGroup";
 import { DeleteDialog } from "./DeleteDialog";
-import { appendMessage, deleteConversation, loadConversations, newConversation, saveConversation } from "./conversations";
+import { appendMessage, deleteConversation, groupConversations, loadConversations, newConversation, saveConversation, setConversationPin } from "./conversations";
 import type { Conversation } from "./conversations";
 import type { Message } from "./ChatMessage";
 import { ComposerAddMenu, DraftAttachments } from "./ChatAttachments";
@@ -152,9 +152,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const [storageError, setStorageError] = useState<"load" | "save" | "generation" | null>(null);
   const drafts = useRef(new Map<string, { text: string; attachments: ChatAttachment[] }>());
   const [conversationsExpanded, setConversationsExpanded] = useState(true);
+  const [pinnedExpanded, setPinnedExpanded] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const [deleteState, setDeleteState] = useState<"idle" | "saving" | "error">("idle");
   const deleting = useRef(false);
+  const pinnedList = useRef<HTMLElement>(null);
   const conversationList = useRef<HTMLElement>(null);
   const playListMotion = useRef<ReturnType<typeof captureConversationList>>(undefined);
   const { messages } = conversation;
@@ -436,10 +438,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   }, []);
 
   useLayoutEffect(() => {
-    conversationList.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    const activeList = conversation.pinnedAt ? pinnedList : conversationList;
+    activeList.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
     playListMotion.current?.();
     playListMotion.current = undefined;
-  }, [conversation.id, conversation.title, settingsOpen]);
+  }, [conversation.id, conversation.title, conversation.pinnedAt, settingsOpen]);
 
   function startConversation() {
     if (settingsOpen) {
@@ -473,7 +476,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       }
     }
     if (emptyConversation || !next.messages.length) {
-      playListMotion.current = captureConversationList(conversationList.current);
+      playListMotion.current = captureConversationList(conversation.pinnedAt ? pinnedList.current : conversationList.current);
     }
     drafts.current.delete(next.id);
     attachmentQueue.current = null;
@@ -499,12 +502,26 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       conversationRef.current = next;
       setConversation(next);
     }
+    if (!next.messages.length) return next;
     const previous = historyRef.current;
     const found = previous.some((chat) => chat.id === id);
     const replaced = found ? previous.map((chat) => chat.id === id ? next : chat) : [next, ...previous];
     historyRef.current = replaced;
     setHistory(replaced);
     return next;
+  }
+
+  function togglePin(chat: Conversation) {
+    const pinnedAt = chat.pinnedAt ? undefined : Date.now();
+    updateConversationById(chat.id, current => ({ ...current, pinnedAt }));
+    if (pinnedAt) setPinnedExpanded(true);
+    else setConversationsExpanded(true);
+    if (!chat.messages.length) return;
+    void setConversationPin(chat.id, pinnedAt).catch(() => {
+      updateConversationById(chat.id, current => current.pinnedAt === pinnedAt
+        ? { ...current, pinnedAt: chat.pinnedAt } : current);
+      setStorageError("save");
+    });
   }
 
   async function removeConversation() {
@@ -955,7 +972,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     };
   }, [switchSettingsPage]);
 
-  const regular = emptyConversation ? [conversation, ...history] : history;
+  const { pinned, regular } = groupConversations(emptyConversation ? [conversation, ...history] : history);
   const trayConversations = history
     .filter((chat) => chat.messages.length > 0)
     .slice(0, 5)
@@ -1035,7 +1052,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const actions = conversationActions[language];
   const groupProps = {
     language, currentId: conversation.id, untitled: copy.untitledChat,
-    onOpen: openConversation, onDelete: setDeleteTarget,
+    onOpen: openConversation, onPin: togglePin, onDelete: setDeleteTarget,
   };
   const maximizeLabel = maximized ? copy.restoreWindow : copy.maximizeWindow;
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
@@ -1128,7 +1145,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
             >
               {copy.settings}
             </SettingsEntry>
-            <ConversationGroup {...groupProps} title={copy.conversations} chats={regular} listRef={conversationList}
+            {pinned.length > 0 && (
+              <ConversationGroup {...groupProps} pinned title={actions.pinned} chats={pinned} listRef={pinnedList}
+                expanded={pinnedExpanded} onToggle={() => setPinnedExpanded(value => !value)} />
+            )}
+            <ConversationGroup {...groupProps} pinned={false} title={copy.conversations} chats={regular} listRef={conversationList}
               expanded={conversationsExpanded} onToggle={() => setConversationsExpanded(value => !value)} />
           </div>
         )}
