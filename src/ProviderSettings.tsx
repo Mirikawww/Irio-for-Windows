@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, MouseEvent as ReactMouseEvent, Ref } from "react";
+import type { FormEvent, Ref } from "react";
 import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { DeleteDialog, closeProviderDialog, startWindowDragFromDialogBackdrop } from "./DeleteDialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ModelIcon, modelMappings } from "@lobehub/icons";
 import { Braces, Check, ChevronDown, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, Trash2, X } from "lucide-react";
@@ -356,7 +356,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
           }} />
       )}
       {deleteTarget && (
-        <DeleteProviderDialog copy={copy} name={deleteTarget.name} saving={saving} error={errorText}
+        <DeleteDialog copy={copy} name={deleteTarget.name} saving={saving} error={errorText}
           onDismiss={() => { setDeleteTarget(null); setError(null); }} onConfirm={remove} />
       )}
       {editing && draft && managingKeys && (
@@ -610,55 +610,6 @@ function ProviderMoreMenu({ label, tooltip, removeLabel, disabled, onDelete }: {
   );
 }
 
-async function closeProviderDialog(element: HTMLDialogElement | null) {
-  if (!element?.open || element.dataset.closing) return;
-  if (typeof element.animate === "function" && element.closest('[data-motion="full"]')) {
-    const start = getComputedStyle(element);
-    const opacity = start.opacity;
-    const transform = start.transform;
-    element.dataset.closing = "true";
-    const keyframes = [{ opacity, transform }, { opacity: 0, transform: "scale(0.96)" }];
-    await element.animate(keyframes, { duration: 120, easing: "ease-in", fill: "forwards" }).finished.catch(() => {});
-  }
-  if (element.open) element.close();
-}
-
-function DeleteProviderDialog({ copy, name, saving, error, onDismiss, onConfirm }: {
-  copy: (typeof copyByLanguage)[Language];
-  name: string;
-  saving: boolean;
-  error: string;
-  onDismiss: () => void;
-  onConfirm: () => Promise<boolean>;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); };
-  }, []);
-
-  return (
-    <dialog ref={dialog} className="provider-add-dialog provider-delete-dialog personal-settings"
-      onMouseDown={startWindowDragFromDialogBackdrop}
-      aria-labelledby="provider-delete-title" aria-describedby="provider-delete-message"
-      onCancel={(event) => { event.preventDefault(); if (!saving) void closeProviderDialog(dialog.current); }}
-      onClose={(event) => { if (!event.currentTarget.open) onDismiss(); }}>
-      <h2 id="provider-delete-title">{copy.remove}</h2>
-      <p id="provider-delete-message">{copy.deleteMessage(name)}</p>
-      {error && <p className="personal-hint" role="alert">{error}</p>}
-      <div className="personal-actions provider-form-actions">
-        <Button autoFocus disabled={saving} onClick={() => void closeProviderDialog(dialog.current)}>{copy.cancel}</Button>
-        <Button className="provider-confirm-delete" disabled={saving} onClick={async () => {
-          if (!dialog.current?.open || dialog.current.dataset.closing) return;
-          if (await onConfirm()) void closeProviderDialog(dialog.current);
-        }}>{copy.confirm}</Button>
-      </div>
-    </dialog>
-  );
-}
-
 function ProviderAvatar({ provider, name = provider.name }: { provider: Pick<Provider, "name" | "avatarHue">; name?: string }) {
   return (
     <span className="provider-avatar" aria-hidden="true"
@@ -666,14 +617,6 @@ function ProviderAvatar({ provider, name = provider.name }: { provider: Pick<Pro
       {Array.from((Array.from(name.trim())[0] ?? "").toUpperCase())[0] || "?"}
     </span>
   );
-}
-
-function startWindowDragFromDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
-  const overTitlebarCaption = event.clientY < 44
-    && event.clientX >= 38
-    && event.clientX < window.innerWidth - 132;
-  if (event.target !== event.currentTarget || event.button !== 0 || !overTitlebarCaption || !isTauri()) return;
-  void getCurrentWindow().startDragging().catch(console.error);
 }
 
 function ManageProviderKeysDialog({ copy, initialKeys, onDismiss, onSave }: {
