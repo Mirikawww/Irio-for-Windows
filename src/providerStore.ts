@@ -6,7 +6,6 @@ export const protocols = {
   ANTHROPIC: ["Anthropic Messages", "https://api.anthropic.com"],
   GEMINI: ["Google Gemini generateContent API", "https://generativelanguage.googleapis.com/v1beta"],
   GEMINI_INTERACTIONS: ["Google Gemini Interactions API", "https://generativelanguage.googleapis.com/v1beta"],
-  MINIMAX_VIDEO: ["MiniMax Video Generation V2", "https://api.minimax.io"],
 } as const;
 
 export type Protocol = keyof typeof protocols;

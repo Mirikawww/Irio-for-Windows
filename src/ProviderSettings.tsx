@@ -38,7 +38,6 @@ const copyByLanguage = {
     enableModel: (name: string) => `启用 ${name}`, disableModel: (name: string) => `停用 ${name}`,
     notFetched: "尚未获取模型列表。", noModels: "此密钥没有可用模型。", modelRequestFailed: "刷新模型列表失败。", disabledKey: "此密钥已停用。",
     providerDisabled: "此提供商已停用。", desktopModels: "请在桌面客户端查询模型。",
-    unsupportedModels: "此协议暂不支持查询模型列表。",
   },
   en: {
     moreActions: "More actions", providerActions: (name: string) => `${name}: More actions`,
@@ -60,7 +59,6 @@ const copyByLanguage = {
     enableModel: (name: string) => `Enable ${name}`, disableModel: (name: string) => `Disable ${name}`,
     notFetched: "The model list hasn't been fetched yet.", noModels: "No models are available for this key.", modelRequestFailed: "Couldn't refresh the model list.", disabledKey: "This key is disabled.",
     providerDisabled: "This provider is disabled.", desktopModels: "Open the desktop app to load models.",
-    unsupportedModels: "Model listing is not supported for this protocol.",
   },
 };
 
@@ -423,7 +421,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
 }
 
 type KeyModels = {
-  status: "loaded" | "error" | "disabled" | "unsupported";
+  status: "loaded" | "error" | "disabled";
   models: string[];
   metadata: Record<string, ModelMetadata>;
 };
@@ -498,7 +496,7 @@ function ProviderModelGroups({ provider, copy, onModelsFetched, onModelEnabledCh
   const [lastQuery, setLastQuery] = useState<{ identity: string; groups: KeyModels[] | null; noticeId: string | null } | null>(null);
   const [fetching, setFetching] = useState(false);
   const desktop = isTauri();
-  const canQuery = desktop && enabled && protocol !== "MINIMAX_VIDEO" && apiKeys.some((key) => key.enabled);
+  const canQuery = desktop && enabled && apiKeys.some((key) => key.enabled);
   const currentQuery = lastQuery?.identity === identity ? lastQuery : null;
   const refreshSequence = useRef(0);
   const failedKeys = apiKeys.flatMap((key, index) =>
@@ -534,7 +532,6 @@ function ProviderModelGroups({ provider, copy, onModelsFetched, onModelEnabledCh
     let status: string | null = null;
     if (!enabled) status = copy.providerDisabled;
     else if (!apiKeys[index].enabled) status = copy.disabledKey;
-    else if (protocol === "MINIMAX_VIDEO") status = copy.unsupportedModels;
     else if (!cache && liveGroup?.status !== "loaded") status = desktop ? copy.notFetched : copy.desktopModels;
     return (
       <>

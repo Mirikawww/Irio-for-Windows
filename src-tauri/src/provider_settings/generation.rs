@@ -27,7 +27,6 @@ fn output_token_count(protocol: Protocol, value: &Value) -> Option<u64> {
             "/usage/output_tokens",
             "/interaction/usage/output_token_count",
         ],
-        Protocol::MinimaxVideo => &[],
     };
     paths.iter().find_map(|path| value.pointer(path).and_then(Value::as_u64))
 }
@@ -173,9 +172,6 @@ fn parse_generation_chunk(
                 "interaction.completed" | "interaction.failed" | "interaction.cancelled"
             );
         }
-        Protocol::MinimaxVideo => {
-            return Err("This protocol does not support chat generation".into());
-        }
     }
     Ok(chunk)
 }
@@ -228,9 +224,6 @@ fn parse_generation_response(protocol: Protocol, body: &str) -> Result<String, S
                 .filter_map(|part| part.get("text").and_then(Value::as_str))
                 .collect()
         }),
-        Protocol::MinimaxVideo => {
-            return Err("This protocol does not support chat generation".into());
-        }
     }
     .unwrap_or_default();
     Ok(text)
@@ -410,9 +403,6 @@ fn generation_url(
             )
         }
         Protocol::GeminiInteractions => format!("{base}/interactions"),
-        Protocol::MinimaxVideo => {
-            return Err("This protocol does not support chat generation".into());
-        }
     };
     url.set_path(&path);
     url.set_fragment(None);
@@ -598,9 +588,6 @@ fn build_generation_request_with_capability(
                 body["generation_config"]["thinking_level"] = json!(level);
             }
             body
-        }
-        Protocol::MinimaxVideo => {
-            return Err("This protocol does not support chat generation".into());
         }
     };
     Ok(BuiltGenerationRequest { url, body })
@@ -1350,17 +1337,6 @@ mod tests {
         assert_eq!(interactions.body["store"], false);
         assert_eq!(interactions.body["stream"], true);
         assert_eq!(interactions.body["input"][1]["type"], "model_output");
-        assert!(
-            build_generation_request(
-                Protocol::MinimaxVideo,
-                "https://example.com",
-                "video",
-                &messages,
-                "Low",
-                true
-            )
-            .is_err()
-        );
     }
 
     #[test]

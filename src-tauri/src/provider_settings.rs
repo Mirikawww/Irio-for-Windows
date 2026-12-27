@@ -20,7 +20,6 @@ pub(crate) enum Protocol {
     Anthropic,
     Gemini,
     GeminiInteractions,
-    MinimaxVideo,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -102,9 +101,24 @@ fn normalize_api_keys(providers: &mut [Provider]) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn decode_provider_settings(bytes: &[u8]) -> Result<Vec<Provider>, String> {
-    let mut providers: Vec<Provider> =
-        serde_json::from_slice(bytes).map_err(|_| "Invalid provider settings")?;
+#[derive(Default)]
+struct StoredProviders {
+    providers: Vec<Provider>,
+    retired: Vec<Value>,
+}
+
+fn decode_provider_settings(bytes: &[u8]) -> Result<StoredProviders, String> {
+    // Keep retired entries in encrypted storage without exposing them to the client.
+    let entries: Vec<Value> = serde_json::from_slice(bytes).map_err(|_| "Invalid provider settings")?;
+    let mut providers = Vec::<Provider>::new();
+    let mut retired = Vec::new();
+    for entry in entries {
+        if entry["protocol"] == "MINIMAX_VIDEO" {
+            retired.push(entry);
+        } else {
+            providers.push(serde_json::from_value(entry).map_err(|_| "Invalid provider settings")?);
+        }
+    }
     for provider in &mut providers {
         let legacy_key = std::mem::take(&mut provider.legacy_api_key);
         if provider.api_keys.is_empty() && !legacy_key.trim().is_empty() {
@@ -125,7 +139,7 @@ fn decode_provider_settings(bytes: &[u8]) -> Result<Vec<Provider>, String> {
         }
     }
     normalize_api_keys(&mut providers)?;
-    Ok(providers)
+    Ok(StoredProviders { providers, retired })
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -140,13 +154,13 @@ pub(crate) fn load_provider_settings(app: AppHandle) -> Result<Vec<Provider>, St
     let _guard = PROVIDER_SETTINGS_LOCK
         .lock()
         .map_err(|_| "Provider settings unavailable")?;
-    read_provider_settings(&app)
+    Ok(read_provider_settings(&app)?.providers)
 }
 
-fn read_provider_settings(app: &AppHandle) -> Result<Vec<Provider>, String> {
+fn read_provider_settings(app: &AppHandle) -> Result<StoredProviders, String> {
     match std::fs::read(settings_path(&app)?) {
         Ok(bytes) => decode_provider_settings(&protect(&bytes, false)?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(StoredProviders::default()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -161,8 +175,8 @@ pub(crate) fn save_provider_settings(
         .map_err(|_| "Provider settings unavailable")?;
     normalize_api_keys(&mut providers)?;
     let previous = read_provider_settings(&app)?;
-    preserve_model_caches(&mut providers, &previous);
-    write_provider_settings(&app, &providers)
+    preserve_model_caches(&mut providers, &previous.providers);
+    write_provider_settings(&app, &providers, &previous.retired)
 }
 
 fn preserve_model_caches(providers: &mut [Provider], previous: &[Provider]) {
@@ -186,8 +200,18 @@ fn preserve_model_caches(providers: &mut [Provider], previous: &[Provider]) {
     }
 }
 
-fn write_provider_settings(app: &AppHandle, providers: &[Provider]) -> Result<(), String> {
-    let bytes = serde_json::to_vec(&providers).map_err(|_| "Invalid provider settings")?;
+fn encode_provider_settings(providers: &[Provider], retired: &[Value]) -> Result<Vec<u8>, String> {
+    if retired.is_empty() {
+        return serde_json::to_vec(providers).map_err(|_| "Invalid provider settings".into());
+    }
+    let mut entries = providers.iter().map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>().map_err(|_| "Invalid provider settings")?;
+    entries.extend_from_slice(retired);
+    serde_json::to_vec(&entries).map_err(|_| "Invalid provider settings".into())
+}
+
+fn write_provider_settings(app: &AppHandle, providers: &[Provider], retired: &[Value]) -> Result<(), String> {
+    let bytes = encode_provider_settings(providers, retired)?;
     let encrypted = protect(&bytes, true)?;
     let path = settings_path(&app)?;
     std::fs::create_dir_all(path.parent().ok_or("Settings directory unavailable")?)
@@ -210,7 +234,6 @@ enum ModelListStatus {
     Loaded,
     Error,
     Disabled,
-    Unsupported,
 }
 
 fn model_list_url(provider: &Provider) -> Option<reqwest::Url> {
@@ -319,8 +342,6 @@ async fn fetch_models_for_key(
         .unwrap_or_default();
     let (status, models) = if !provider.enabled || !key.enabled {
         (ModelListStatus::Disabled, cached_models)
-    } else if provider.protocol == Protocol::MinimaxVideo {
-        (ModelListStatus::Unsupported, cached_models)
     } else {
         match request_key_models(client, provider, key).await {
             Ok(models) => (ModelListStatus::Loaded, models),
@@ -579,7 +600,7 @@ pub(crate) async fn fetch_provider_models(
     let _guard = PROVIDER_SETTINGS_LOCK
         .lock()
         .map_err(|_| "Provider settings unavailable")?;
-    let mut latest_providers = read_provider_settings(&app)?;
+    let StoredProviders { providers: mut latest_providers, retired } = read_provider_settings(&app)?;
     let latest_provider = latest_providers
         .iter_mut()
         .find(|item| item.id == provider_id)
@@ -623,7 +644,7 @@ pub(crate) async fn fetch_provider_models(
         }
     }
     if cache_changed {
-        write_provider_settings(&app, &latest_providers)?;
+        write_provider_settings(&app, &latest_providers, &retired)?;
     }
     Ok(groups)
 }
@@ -691,6 +712,27 @@ mod tests {
             "id": "example", "name": "Example", "protocol": "CHAT_COMPLETIONS",
             "endpoint": "https://example.com", "headers": [], "enabled": true
         })
+    }
+
+    #[test]
+    fn retired_video_protocol_is_rejected_for_new_providers() {
+        let mut retired = provider_json();
+        retired["protocol"] = json!("MINIMAX_VIDEO");
+        assert!(serde_json::from_value::<Provider>(retired).is_err());
+    }
+
+    #[test]
+    fn retired_video_settings_survive_edits_without_entering_the_active_list() {
+        let retired = json!({"id":"old", "protocol":"MINIMAX_VIDEO", "apiKey":"legacy"});
+        let bytes = serde_json::to_vec(&[retired.clone(), provider_json()]).unwrap();
+        let mut stored = decode_provider_settings(&bytes).unwrap();
+        assert_eq!(stored.providers.len(), 1);
+        assert_eq!(stored.providers[0].id, "example");
+        stored.providers[0].name = "Edited".into();
+        let saved = encode_provider_settings(&stored.providers, &stored.retired).unwrap();
+        let loaded = decode_provider_settings(&saved).unwrap();
+        assert_eq!(loaded.providers[0].name, "Edited");
+        assert_eq!(loaded.retired, vec![retired]);
     }
 
     #[test]
@@ -785,7 +827,7 @@ mod tests {
             {"name": "Primary", "value": "original", "modelCache": {"fetchedAt": 100, "models": ["cached-model"]}},
             {"name": "Backup", "value": "backup"}
         ]);
-        let previous = decode_provider_settings(&serde_json::to_vec(&[value]).unwrap()).unwrap();
+        let previous = decode_provider_settings(&serde_json::to_vec(&[value]).unwrap()).unwrap().providers;
         let mut edited = previous.clone();
         edited[0].api_keys[0].name = "Renamed".into();
         edited[0].api_keys[0].enabled = false;
@@ -918,7 +960,7 @@ mod tests {
         ]);
 
         let bytes = serde_json::to_vec(&[single, multiple]).unwrap();
-        let providers = decode_provider_settings(&bytes).unwrap();
+        let providers = decode_provider_settings(&bytes).unwrap().providers;
         let serialized = serde_json::to_value(providers).unwrap();
         assert!(serialized[0].get("apiKey").is_none());
         assert_eq!(
