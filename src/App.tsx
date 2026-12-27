@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, ArrowUp, ChevronDown, Info, Palette, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquarePen } from "lucide-react";
+import { ArrowLeft, ArrowUp, Info, Palette, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquarePen } from "lucide-react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,7 +16,9 @@ import { nextReleaseState, releaseHistory, releaseStateKey } from "./whatsNew";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { selectedMathSource } from "./mathClipboard";
 import { useModelSelection } from "./modelSelection";
-import { appendMessage, loadConversations, newConversation, saveConversation } from "./conversations";
+import { ConversationGroup, conversationActions } from "./ConversationGroup";
+import { DeleteDialog } from "./DeleteDialog";
+import { appendMessage, deleteConversation, loadConversations, newConversation, saveConversation } from "./conversations";
 import type { Conversation } from "./conversations";
 import type { Message } from "./ChatMessage";
 import { ComposerAddMenu, DraftAttachments } from "./ChatAttachments";
@@ -150,6 +152,9 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const [storageError, setStorageError] = useState<"load" | "save" | "generation" | null>(null);
   const drafts = useRef(new Map<string, { text: string; attachments: ChatAttachment[] }>());
   const [conversationsExpanded, setConversationsExpanded] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
+  const [deleteState, setDeleteState] = useState<"idle" | "saving" | "error">("idle");
+  const deleting = useRef(false);
   const conversationList = useRef<HTMLElement>(null);
   const playListMotion = useRef<ReturnType<typeof captureConversationList>>(undefined);
   const { messages } = conversation;
@@ -502,6 +507,28 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     return next;
   }
 
+  async function removeConversation() {
+    if (!deleteTarget || deleting.current) return false;
+    const { id } = deleteTarget;
+    deleting.current = true;
+    setDeleteState("saving");
+    try {
+      stopGeneration(id);
+      await deleteConversation(id);
+      historyRef.current = historyRef.current.filter(chat => chat.id !== id);
+      setHistory(historyRef.current);
+      if (conversationRef.current.id === id) openConversation(newConversation());
+      drafts.current.delete(id);
+      setExitingChat(current => current?.id === id ? null : current);
+      return true;
+    } catch {
+      setDeleteState("error");
+      return false;
+    } finally {
+      deleting.current = false;
+    }
+  }
+
   function setConversationPending(id: string, pending: boolean) {
     setPendingConversations((current) => {
       const next = new Set(current);
@@ -550,8 +577,10 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     }
 
     flushGenerationBuffer(event.conversationId, run);
-    finalSmoothScroll.current = smoothFollow.current;
-    smoothFollow.current = false;
+    if (event.conversationId === conversationRef.current.id) {
+      finalSmoothScroll.current = smoothFollow.current;
+      smoothFollow.current = false;
+    }
     const completedAt = Date.now();
     const elapsedMs = completedAt - run.startedAt;
     const updated = updateConversationById(event.conversationId, (current) => {
@@ -575,7 +604,10 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   }
 
   function stopCurrentGeneration() {
-    const id = conversationRef.current.id;
+    stopGeneration(conversationRef.current.id);
+  }
+
+  function stopGeneration(id: string) {
     const run = generationRuns.current.get(id);
     if (!run) return;
     receiveGenerationEvent({ conversationId: id, requestId: run.requestId, kind: "stopped" });
@@ -602,7 +634,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const active = conversationRef.current;
-    if (attachmentQueue.current || checkingAttachments || generationRuns.current.has(active.id)) return;
+    if (deleting.current || attachmentQueue.current || checkingAttachments || generationRuns.current.has(active.id)) return;
     const { selected, effort } = selection;
     if (!selected) {
       setStorageError("generation");
@@ -767,7 +799,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     function trackEdge(event: globalThis.PointerEvent) {
       if (event.pointerType !== "mouse") return;
       if (event.clientX >= 12) {
-        if (event.clientX >= sidebarWidth && previewTriggered) dismiss();
+        if (event.clientX >= sidebarWidth && previewTriggered &&
+          !document.querySelector(".conversation-menu:popover-open, dialog:modal")) dismiss();
         return;
       }
       if (previewTriggered || event.buttons || document.querySelector("dialog:modal, [popover]:popover-open")) return;
@@ -922,7 +955,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     };
   }, [switchSettingsPage]);
 
-  const trayConversations = (emptyConversation ? [conversation, ...history] : history)
+  const regular = emptyConversation ? [conversation, ...history] : history;
+  const trayConversations = history
     .filter((chat) => chat.messages.length > 0)
     .slice(0, 5)
     .map((chat) => ({ id: chat.id, title: chat.title || copy.untitledChat }));
@@ -998,6 +1032,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   }
 
   const desktop = isTauri();
+  const actions = conversationActions[language];
+  const groupProps = {
+    language, currentId: conversation.id, untitled: copy.untitledChat,
+    onOpen: openConversation, onDelete: setDeleteTarget,
+  };
   const maximizeLabel = maximized ? copy.restoreWindow : copy.maximizeWindow;
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? copy.expand : copy.collapse;
@@ -1089,22 +1128,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
             >
               {copy.settings}
             </SettingsEntry>
-            <h2 className="conversation-heading">
-              <button type="button" className="settings-entry" aria-expanded={conversationsExpanded}
-                aria-controls="conversation-list" onClick={() => setConversationsExpanded((expanded) => !expanded)}>
-                {copy.conversations}
-                <ChevronDown size={14} aria-hidden="true" />
-              </button>
-            </h2>
-            <nav id="conversation-list" className="conversation-list" data-tauri-drag-region
-              ref={conversationList} aria-label={copy.conversations} inert={!conversationsExpanded}>
-              {(emptyConversation ? [conversation, ...history] : history).map((chat) => (
-                <SettingsEntry key={chat.id} leading={null} aria-current={chat.id === conversation.id ? "page" : undefined}
-                  onClick={() => openConversation(chat)}>
-                  {chat.title || copy.untitledChat}
-                </SettingsEntry>
-              ))}
-            </nav>
+            <ConversationGroup {...groupProps} title={copy.conversations} chats={regular} listRef={conversationList}
+              expanded={conversationsExpanded} onToggle={() => setConversationsExpanded(value => !value)} />
           </div>
         )}
       </div>
@@ -1281,6 +1306,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           onLostPointerCapture={endDrag}
           onKeyDown={resizeFromKeyboard}
         />
+      )}
+      {deleteTarget && (
+        <DeleteDialog copy={actions} name={deleteTarget.title || copy.untitledChat} saving={deleteState === "saving"}
+          error={deleteState === "error" ? actions.deleteError : ""} onConfirm={removeConversation}
+          onDismiss={() => { setDeleteTarget(null); setDeleteState("idle"); }} />
       )}
       <Alert notices={storageError ? [{ id: storageError, kind: "storage", message: copy[storageError] }] : notices.map(({ id, kind, overflow }) => ({
         id, kind,

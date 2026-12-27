@@ -799,9 +799,35 @@ main {
 
 .chat-navigation {
   block-size: 100%;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 0;
+}
+
+.chat-navigation > .settings-entry { flex: none; }
+
+.conversation-group {
+  display: grid;
+  align-content: start;
+  grid-template-rows: max-content minmax(0, 1fr);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.conversation-group[data-expanded="false"] { grid-template-rows: max-content minmax(0, 0fr); }
+
+.conversation-menu.provider-more-menu {
+  position-area: none;
+  position-try-fallbacks: none;
+  justify-self: start;
+  margin: 0;
+  min-inline-size: 124px;
+}
+
+.conversation-menu .settings-entry { display: block; color: CanvasText; font-size: 13px; }
+.conversation-menu .settings-entry:last-child { color: light-dark(#aa2424, #ff8b8b); }
+.conversation-list .settings-entry[data-menu-open]:not([aria-current]) {
+  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
 .chat-navigation > .settings-entry + .settings-entry {
@@ -809,6 +835,7 @@ main {
 }
 
 .conversation-heading {
+  font: 500 12px / 18px system-ui, sans-serif;
   margin: var(--sidebar-content-padding) 0 3px;
 }
 
@@ -817,8 +844,8 @@ main {
   justify-content: flex-start;
   gap: 4px;
   min-block-size: 26px;
-  font-size: 12px;
-  font-weight: 500;
+  align-items: center;
+  font: inherit;
   color: var(--muted-foreground-color);
 }
 
@@ -830,28 +857,25 @@ main {
   stroke: currentColor;
 }
 
-.conversation-heading [aria-expanded="false"] svg {
+.conversation-heading [aria-expanded="false"] .conversation-chevron {
   transform: rotate(-90deg);
 }
 
-[data-motion="full"] .chat-navigation {
+[data-motion="full"] .conversation-group {
+  transition: grid-template-rows var(--conversation-toggle);
   --conversation-toggle: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-[data-motion="full"] .chat-navigation:has(.conversation-list[inert]) {
+[data-motion="full"] .conversation-group[data-expanded="false"] {
   --conversation-toggle: 190ms cubic-bezier(0.4, 0, 0.4, 1);
 }
 
-[data-motion="full"] .conversation-heading svg {
+[data-motion="full"] .conversation-heading .conversation-chevron {
   transition: transform var(--conversation-toggle);
 }
 
-[data-motion="full"] .conversation-list {
-  transition: clip-path var(--conversation-toggle);
-}
-
 .conversation-list[inert] {
-  clip-path: inset(0 0 100%);
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -859,7 +883,6 @@ main {
   position: relative;
   align-self: start;
   max-block-size: 100%;
-  clip-path: inset(0 0 0%);
   display: grid;
   align-content: start;
   grid-auto-rows: max-content;

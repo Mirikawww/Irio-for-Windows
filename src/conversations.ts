@@ -53,24 +53,31 @@ export async function loadConversations(): Promise<Conversation[]> {
 
 const writes = new Map<string, Promise<void>>();
 
-export function saveConversation(chat: Conversation): Promise<void> {
-  const previous = writes.get(chat.id) ?? Promise.resolve();
-  const current = previous.catch(() => {}).then(() => writeConversation(chat));
-  writes.set(chat.id, current);
-  void current.finally(() => { if (writes.get(chat.id) === current) writes.delete(chat.id); }).catch(() => {});
+function enqueueWrite(id: string, write: (store: IDBObjectStore) => void): Promise<void> {
+  const previous = writes.get(id) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(async () => {
+    const db = await openDatabase();
+    return new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("chats", "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      write(transaction.objectStore("chats"));
+    });
+  });
+  writes.set(id, current);
+  void current.finally(() => { if (writes.get(id) === current) writes.delete(id); }).catch(() => {});
   return current;
 }
 
-async function writeConversation(chat: Conversation) {
-  if (!chat.messages.length) return;
-  const db = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction("chats", "readwrite");
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-    transaction.objectStore("chats").put({ ...chat, updatedAt: Date.now() });
-  });
+export function saveConversation(chat: Conversation): Promise<void> {
+  if (!chat.messages.length) return Promise.resolve();
+  return enqueueWrite(chat.id, store => store.put({ ...chat, updatedAt: Date.now() }));
 }
+
+export function deleteConversation(id: string) {
+  return enqueueWrite(id, store => store.delete(id));
+}
+
 function interruptedReply(conversation: Conversation): Conversation {
   return { ...conversation, messages: conversation.messages.map((message) =>
     message.role === "assistant" && message.streaming ? { ...message, streaming: false } : message) };
