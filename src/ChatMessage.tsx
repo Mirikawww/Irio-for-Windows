@@ -174,10 +174,7 @@ function AssistantMessageFooter({ text, modelName, effort, elapsedMs, completedA
           data-tooltip={completedTime ? labels.completedAt(completedTime, relativeTime) : undefined}>
           {elapsedSeconds.toFixed(1)}s
         </time>}
-        {speed !== null && <span className="assistant-stat"
-          data-tooltip={speed.estimated ? (language === "zh" ? "估算速度，缺失用量时按文本估算 token，缺失流式计时时使用总耗时" : "Estimated speed using text when token usage is missing and total duration when stream timing is missing") : undefined}>
-          {speed.value} tok/s
-        </span>}
+        {speed !== null && <span className="assistant-stat">{speed.value} tok/s</span>}
       </span>
       <span className="assistant-copy-status" role="status">{status === "idle" ? "" : status === "copied" ? labels.copied : labels.failed}</span>
     </div>
