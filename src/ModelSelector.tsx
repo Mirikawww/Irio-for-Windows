@@ -53,8 +53,7 @@ export function ModelSelector({ language, selection, onConfigure }: Props) {
   function fitPanel() {
     if (!trigger.current || !panel.current) return;
     const bounds = trigger.current.getBoundingClientRect();
-    const titlebar = document.querySelector(".window-titlebar")?.getBoundingClientRect().bottom ?? 0;
-    const above = bounds.top - titlebar - 14;
+    const above = bounds.top - 14;
     const below = window.innerHeight - bounds.bottom - 14;
     const flip = above < 200 && below > above;
     panel.current.toggleAttribute("data-below", flip);

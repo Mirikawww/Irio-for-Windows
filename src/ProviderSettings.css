@@ -25,6 +25,7 @@
 }
 
 .provider-sidebar-top { padding: var(--settings-top-inset) var(--sidebar-inline-inset) 3px; }
+[data-sidebar-collapsed="true"] .provider-sidebar-top { padding-block-start: 44px; }
 .provider-sidebar-list { padding: 0 var(--sidebar-inline-inset) 12px; }
 .provider-sidebar-entry.settings-entry:disabled { cursor: default; opacity: 0.6; }
 .provider-sidebar-entry.settings-entry:disabled:not([aria-current]) { background: transparent; }

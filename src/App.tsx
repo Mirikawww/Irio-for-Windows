@@ -976,7 +976,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       style={{ gridTemplateColumns: `${collapsed ? 0 : sidebarWidth}px minmax(0, 1fr)` }}
       onMouseUpCapture={handleMouseBack}
     >
-      <header className="window-titlebar">
+      <header className="sidebar-header" data-tauri-drag-region>
         <Button
           ref={toggleRef}
           variant="icon"
@@ -1006,20 +1006,21 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
         <div className="window-drag-region" data-tauri-drag-region>
           {desktop && <BuildStatusIndicator language={language} reducedMotion={reducedMotion} />}
         </div>
-        {desktop && (
-          <div className="window-controls">
-            <button type="button" aria-label={copy.minimizeWindow} data-tooltip={copy.minimizeWindow} onClick={() => void getCurrentWindow().minimize().catch(console.error)}>
-              <span className="window-minimize-mark" aria-hidden="true" />
-            </button>
-            <button type="button" aria-label={maximizeLabel} data-tooltip={maximizeLabel} onClick={() => void getCurrentWindow().toggleMaximize().catch(console.error)}>
-              <span className="window-caption-glyph" aria-hidden="true">{maximized ? "\uE923" : "\uE922"}</span>
-            </button>
-            <button type="button" className="window-close" aria-label={copy.closeWindow} data-tooltip={copy.closeWindow} onClick={() => void getCurrentWindow().close().catch(console.error)}>
-              <span className="window-caption-glyph" aria-hidden="true">{"\uE8BB"}</span>
-            </button>
-          </div>
-        )}
       </header>
+      <div className="window-drag-strip" data-tauri-drag-region />
+      {desktop && (
+        <div className="window-controls">
+          <button type="button" aria-label={copy.minimizeWindow} data-tooltip={copy.minimizeWindow} onClick={() => void getCurrentWindow().minimize().catch(console.error)}>
+            <span className="window-minimize-mark" aria-hidden="true" />
+          </button>
+          <button type="button" aria-label={maximizeLabel} data-tooltip={maximizeLabel} onClick={() => void getCurrentWindow().toggleMaximize().catch(console.error)}>
+            <span className="window-caption-glyph" aria-hidden="true">{maximized ? "\uE923" : "\uE922"}</span>
+          </button>
+          <button type="button" className="window-close" aria-label={copy.closeWindow} data-tooltip={copy.closeWindow} onClick={() => void getCurrentWindow().close().catch(console.error)}>
+            <span className="window-caption-glyph" aria-hidden="true">{"\uE8BB"}</span>
+          </button>
+        </div>
+      )}
       <div className="sidebar-background" id="sidebar-background" inert={collapsed}>
         {settingsOpen ? (
           <nav className="settings-navigation" style={{ width: sidebarWidth }} aria-label={copy.settings}>
@@ -1036,7 +1037,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
             ))}
           </nav>
         ) : (
-          <div className="settings-navigation chat-navigation" style={{ width: sidebarWidth }}>
+          <div className="settings-navigation chat-navigation" data-tauri-drag-region style={{ width: sidebarWidth }}>
             <SettingsEntry leading={<SquarePen aria-hidden="true" />}
               aria-keyshortcuts="Control+T" data-tooltip={copy.newChat} data-tooltip-shortcut="Ctrl+T"
               data-tooltip-side="right"
@@ -1050,7 +1051,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
             >
               {copy.settings}
             </SettingsEntry>
-            <nav className="conversation-list" ref={conversationList} aria-label={copy.conversations}>
+            <nav className="conversation-list" data-tauri-drag-region ref={conversationList} aria-label={copy.conversations}>
               {(emptyConversation ? [conversation, ...history] : history).map((chat) => (
                 <SettingsEntry key={chat.id} leading={null} aria-current={chat.id === conversation.id ? "page" : undefined}
                   onClick={() => openConversation(chat)}>
