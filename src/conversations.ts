@@ -1,7 +1,8 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Compression } from "./contextCompression";
 import type { Message } from "./ChatMessage";
 
-export type Conversation = { id: string; pinnedAt?: number; messages: Message[]; title: string };
+export type Conversation = { id: string; pinnedAt?: number; compression?: Compression; messages: Message[]; title: string };
 
 export function groupConversations(chats: Conversation[]) {
   const pinned: Conversation[] = [];

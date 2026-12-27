@@ -329,6 +329,30 @@ main {
   scroll-behavior: auto;
 }
 
+.context-divider,
+.context-compressing {
+  align-self: stretch;
+  flex: none;
+  color: var(--muted-foreground-color);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.context-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.context-divider::before,
+.context-divider::after {
+  content: "";
+  flex: 1;
+  block-size: 1px;
+  background: var(--personal-divider);
+}
+
 .home-messages[inert] {
   overflow: hidden;
   pointer-events: none;

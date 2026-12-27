@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, ArrowUp, Info, Palette, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquarePen } from "lucide-react";
@@ -14,6 +14,8 @@ import type { GenerationEvent } from "./generationState";
 import { prepareGenerationMessages } from "./generationRequest";
 
 import { nextReleaseState, releaseHistory, releaseStateKey } from "./whatsNew";
+import { activeMessages, needsCompression, summarize } from "./contextCompression";
+import type { ComposerModel } from "./providerStore";
 import { ContextRing } from "./ContextRing";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { selectedMathSource } from "./mathClipboard";
@@ -52,6 +54,13 @@ const settingsEntries = [
   { id: "providers", title: providerSettingsTitle, icon: Server },
   { id: "about", title: aboutSettingsTitle, icon: Info },
 ] as const;
+
+type GenerationRun = {
+  requestId: string; buffer: string; timer?: number; startedAt: number; savedAt: number;
+  model: ComposerModel; effort: string; outputTokens?: number; contextTokens?: number;
+  isStreamed?: boolean; firstTextAt?: number; lastTextAt?: number;
+  compression?: { requestId: string; controller: AbortController; afterReply: boolean };
+};
 
 type SettingsPage = (typeof settingsEntries)[number]["id"];
 type AttachmentNotice = { id: string; kind: Exclude<keyof AttachmentFeedback, "overflow">; overflow?: boolean };
@@ -146,12 +155,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const conversationRef = useRef(conversation);
   const [history, setHistory] = useState<Conversation[]>([]);
   const historyRef = useRef<Conversation[]>([]);
-  const generationRuns = useRef(new Map<string, {
-    requestId: string; buffer: string; timer?: number; startedAt: number; modelId: string; modelName: string; effort: string; savedAt: number; outputTokens?: number; contextTokens?: number; isStreamed?: boolean; firstTextAt?: number; lastTextAt?: number;
-  }>());
+  const generationRuns = useRef(new Map<string, GenerationRun>());
+  const [compressing, setCompressing] = useState<Set<string>>(() => new Set());
   const [pendingConversations, setPendingConversations] = useState<Set<string>>(() => new Set());
   const [thinkingEntry, setThinkingEntry] = useState<{ requestId: string; durationMs: number } | null>(null);
-  const [storageError, setStorageError] = useState<"load" | "save" | "generation" | null>(null);
+  const [storageError, setStorageError] = useState<"load" | "save" | "generation" | "compression" | null>(null);
   const drafts = useRef(new Map<string, { text: string; attachments: ChatAttachment[] }>());
   const [conversationsExpanded, setConversationsExpanded] = useState(true);
   const [pinnedExpanded, setPinnedExpanded] = useState(true);
@@ -162,6 +170,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const conversationList = useRef<HTMLElement>(null);
   const playListMotion = useRef<ReturnType<typeof captureConversationList>>(undefined);
   const { messages } = conversation;
+  const contextMessages = useMemo(() => activeMessages(conversation), [conversation]);
   const emptyConversation = messages.length === 0;
   const messageList = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -329,7 +338,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   useEffect(() => () => {
     for (const [id, run] of generationRuns.current) {
       if (run.timer !== undefined) window.clearTimeout(run.timer);
-      void invoke("cancel_generation", { conversationId: id, requestId: run.requestId }).catch(() => {});
+      run.compression?.controller.abort();
+      void invoke("cancel_generation", { conversationId: id, requestId: run.compression?.requestId ?? run.requestId }).catch(() => {});
     }
     generationRuns.current.clear();
   }, []);
@@ -345,7 +355,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       if (stickToBottom.current) list.scrollTo({ top: list.scrollHeight, behavior });
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages]);
+  }, [messages, conversation.compression, compressing.has(conversation.id)]);
 
   useEffect(() => {
     const composer = composerForm.current;
@@ -567,7 +577,32 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     });
   }
 
-  function flushGenerationBuffer(id: string, run: NonNullable<ReturnType<typeof generationRuns.current.get>>) {
+  async function compressHistory(chat: Conversation, run: GenerationRun, afterReply: boolean) {
+    const requestId = crypto.randomUUID();
+    const controller = new AbortController();
+    run.compression = { requestId, controller, afterReply };
+    setCompressing(current => new Set(current).add(chat.id));
+    try {
+      const compression = await summarize(chat, run.model, requestId, controller.signal);
+      if (generationRuns.current.get(chat.id) !== run || controller.signal.aborted) return;
+      const updated = updateConversationById(chat.id, current => ({ ...current, compression }));
+      if (updated) void saveConversation(updated).catch(() => setStorageError("save"));
+      return compression;
+    } catch {
+      if (!controller.signal.aborted && generationRuns.current.get(chat.id) === run) setStorageError("compression");
+    } finally {
+      if (generationRuns.current.get(chat.id) === run) {
+        run.compression = undefined;
+        setCompressing(current => { const next = new Set(current); next.delete(chat.id); return next; });
+        if (afterReply) {
+          generationRuns.current.delete(chat.id);
+          setConversationPending(chat.id, false);
+        }
+      }
+    }
+  }
+
+  function flushGenerationBuffer(id: string, run: GenerationRun) {
     if (run.timer !== undefined) window.clearTimeout(run.timer);
     run.timer = undefined;
     const delta = run.buffer;
@@ -582,7 +617,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
 
   function receiveGenerationEvent(event: GenerationEvent) {
     const run = generationRuns.current.get(event.conversationId);
-    if (!run || run.requestId !== event.requestId) return;
+    if (!run || run.requestId !== event.requestId || run.compression) return;
     if (event.kind === "connected") {
       updateConversationById(event.conversationId, (current) => applyGenerationEvent(current, run.requestId, event));
       return;
@@ -620,7 +655,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
         ...result,
         messages: result.messages.map((message) => message.role === "assistant" && message.requestId === run.requestId
           ? {
-            ...message, modelId: run.modelId, modelName: run.modelName, effort: run.effort,
+            ...message, modelId: run.model.modelId, modelName: run.model.name, effort: run.effort,
             contextTokens: event.contextTokens ?? run.contextTokens,
             elapsedMs, completedAt, isStreamed: event.isStreamed ?? run.isStreamed, outputTokens: event.outputTokens ?? run.outputTokens,
             decodeMs: event.decodeMs ?? (run.lastTextAt !== undefined && run.firstTextAt !== undefined
@@ -629,9 +664,13 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           : message),
       };
     });
+    if (updated) void saveConversation(updated).catch(() => setStorageError("save"));
+    if (updated && event.kind === "done" && needsCompression(updated, run.model)) {
+      void compressHistory(updated, run, true);
+      return;
+    }
     generationRuns.current.delete(event.conversationId);
     setConversationPending(event.conversationId, false);
-    if (updated) void saveConversation(updated).catch(() => setStorageError("save"));
   }
 
   function stopCurrentGeneration() {
@@ -641,6 +680,20 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   function stopGeneration(id: string) {
     const run = generationRuns.current.get(id);
     if (!run) return;
+    if (run.compression) {
+      const { controller, requestId, afterReply } = run.compression;
+      controller.abort();
+      run.compression = undefined;
+      setCompressing(current => { const next = new Set(current); next.delete(id); return next; });
+      void invoke("cancel_generation", { conversationId: id, requestId }).catch(console.error);
+      if (afterReply) {
+        generationRuns.current.delete(id);
+        setConversationPending(id, false);
+      } else {
+        receiveGenerationEvent({ conversationId: id, requestId: run.requestId, kind: "stopped" });
+      }
+      return;
+    }
     receiveGenerationEvent({ conversationId: id, requestId: run.requestId, kind: "stopped" });
     void invoke("cancel_generation", { conversationId: id, requestId: run.requestId }).catch(console.error);
   }
@@ -709,7 +762,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     setHistory(historyRef.current);
     void saveConversation(userConversation).catch(() => setStorageError("save"));
     setPendingConversations((current) => new Set(current).add(active.id));
-    generationRuns.current.set(active.id, { requestId, buffer: "", startedAt: Date.now(), savedAt: Date.now(), modelId: selected.modelId, modelName: selected.name, effort });
+    const run: GenerationRun = { requestId, buffer: "", startedAt: Date.now(), savedAt: Date.now(), model: selected, effort };
+    generationRuns.current.set(active.id, run);
     setExitingChat(null);
     setDraft("");
     setAttachmentDraft({ attachments: [], notices: [] });
@@ -718,14 +772,22 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
 
     const channel = new Channel<GenerationEvent>();
     channel.onmessage = receiveGenerationEvent;
-    void prepareGenerationMessages(userConversation.messages).then((requestMessages) => {
+    const shouldCompress = active.messages.length > (active.compression?.markers[active.compression.markers.length - 1] ?? 0)
+      && needsCompression(userConversation, selected);
+    const prepare = async () => {
+      const compression = shouldCompress ? await compressHistory(active, run, false) : undefined;
+      if (generationRuns.current.get(active.id) !== run) return;
+      const context = compression ? { ...userConversation, compression } : userConversation;
+      const requestMessages = await prepareGenerationMessages(activeMessages(context));
+      run.startedAt = Date.now();
       if (generationRuns.current.get(active.id)?.requestId !== requestId) return;
       return invoke("generate_response", {
         conversationId: active.id, requestId,
         providerId: selected.providerId, modelId: selected.modelId,
         effort, streaming: true, messages: requestMessages, onEvent: channel,
       });
-    }).catch((error: unknown) => receiveGenerationEvent({
+    };
+    void prepare().catch((error: unknown) => receiveGenerationEvent({
       conversationId: active.id, requestId, kind: "error",
       error: error instanceof Error ? error.message : typeof error === "string" ? error : copy.generation,
     }));
@@ -1269,10 +1331,17 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
                   inert={leaving} aria-hidden={leaving || undefined} role={leaving ? undefined : "log"} aria-label={copy.messages}>
                   <Suspense fallback={null}>
                     {chat.messages.map((message, index) => (
-                      <ChatMessage key={index} {...message} language={language} isLatest={index === chat.messages.length - 1}
-                        thinkingEntryDurationMs={thinkingEntry && message.role === "assistant" && message.requestId === thinkingEntry.requestId
-                          ? thinkingEntry.durationMs : undefined} />
+                      <Fragment key={index}>
+                        <ChatMessage {...message} language={language} isLatest={index === chat.messages.length - 1 && !chat.compression?.markers.includes(index + 1)}
+                          thinkingEntryDurationMs={thinkingEntry && message.role === "assistant" && message.requestId === thinkingEntry.requestId
+                            ? thinkingEntry.durationMs : undefined} />
+                        {chat.compression?.markers.includes(index + 1) && (
+                          <div className="context-divider" role="separator" aria-label={copy.compressed}
+                            data-latest={index === chat.messages.length - 1 || undefined}>{copy.compressed}</div>
+                        )}
+                      </Fragment>
                     ))}
+                    {compressing.has(chat.id) && <div className="context-compressing" role="status">{copy.compressing}</div>}
                   </Suspense>
                 </div>
               );
@@ -1318,7 +1387,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
                   <ModelSelector language={language} selection={selection} onConfigure={() => switchSettingsPage("providers")} />
                 </Suspense>
                 {contextRing && !emptyConversation && (
-                  <ContextRing messages={messages} model={selection.selected} language={language} />
+                  <ContextRing messages={contextMessages} model={selection.selected} language={language} />
                 )}
                 <Button variant="icon" className="composer-send" type={pendingConversations.has(conversation.id) ? "button" : "submit"}
                   onClick={(event) => {
