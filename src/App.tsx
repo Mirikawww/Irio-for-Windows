@@ -115,6 +115,8 @@ function fadeWelcome(composer: HTMLElement, signal: AbortSignal) {
 
 function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const sidebarPreview = collapsed && previewOpen;
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [providerEditor, setProviderEditor] = useState<"edit" | null>(null);
@@ -751,6 +753,38 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!collapsed) {
+      setPreviewOpen(false);
+      return;
+    }
+
+    let previewTriggered = previewOpen;
+    const dismiss = () => {
+      previewTriggered = false;
+      setPreviewOpen(false);
+    };
+    function trackEdge(event: globalThis.PointerEvent) {
+      if (event.pointerType !== "mouse") return;
+      if (event.clientX >= 12) {
+        if (event.clientX >= sidebarWidth && previewTriggered) dismiss();
+        return;
+      }
+      if (previewTriggered || event.buttons || document.querySelector("dialog:modal, [popover]:popover-open")) return;
+      previewTriggered = true;
+      setPreviewOpen(true);
+    }
+
+    window.addEventListener("pointermove", trackEdge);
+    document.documentElement.addEventListener("pointerleave", dismiss);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      window.removeEventListener("pointermove", trackEdge);
+      document.documentElement.removeEventListener("pointerleave", dismiss);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, [collapsed, sidebarWidth, previewOpen]);
+
   const toggleSidebar = useCallback(() => {
     drag.current = null;
     setResizing(false);
@@ -938,20 +972,21 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   }
 
   useEffect(() => {
-    function handleSettingsEscape(event: globalThis.KeyboardEvent) {
+    function handleSidebarEscape(event: globalThis.KeyboardEvent) {
       if (
-        !settingsOpen || event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+        (!sidebarPreview && !settingsOpen) || event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
         document.querySelector("dialog:modal, [popover]:popover-open")
       ) return;
 
       event.preventDefault();
       event.stopPropagation();
-      returnFromSettings();
+      if (sidebarPreview) setPreviewOpen(false);
+      else returnFromSettings();
     }
 
-    window.addEventListener("keydown", handleSettingsEscape, true);
-    return () => window.removeEventListener("keydown", handleSettingsEscape, true);
-  }, [settingsOpen]);
+    window.addEventListener("keydown", handleSidebarEscape, true);
+    return () => window.removeEventListener("keydown", handleSidebarEscape, true);
+  }, [settingsOpen, sidebarPreview]);
 
   function handleMouseBack(event: MouseEvent<HTMLDivElement>) {
     if (!settingsOpen || event.button !== 3) return;
@@ -974,6 +1009,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       data-density={density}
       data-resizing={resizing}
       data-sidebar-collapsed={collapsed}
+      data-sidebar-preview={sidebarPreview}
       style={{ gridTemplateColumns: `${collapsed ? 0 : sidebarWidth}px minmax(0, 1fr)` }}
       onMouseUpCapture={handleMouseBack}
     >
@@ -985,7 +1021,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           data-tooltip={toggleLabel}
           data-tooltip-shortcut="Ctrl+B"
           aria-keyshortcuts="Control+B"
-          aria-expanded={!collapsed}
+          aria-expanded={!collapsed || sidebarPreview}
           aria-controls="sidebar-background"
           onClick={toggleSidebar}
         >
@@ -1022,7 +1058,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           </button>
         </div>
       )}
-      <div className="sidebar-background" id="sidebar-background" inert={collapsed}>
+      <div className="sidebar-background" id="sidebar-background" inert={collapsed && !sidebarPreview}
+        style={collapsed ? { width: sidebarWidth } : undefined}>
         {settingsOpen ? (
           <nav className="settings-navigation" style={{ width: sidebarWidth }} aria-label={copy.settings}>
             {settingsEntries.map(({ id, title, icon: Icon }) => (
