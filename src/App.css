@@ -763,7 +763,7 @@ main {
 
 .chat-navigation {
   block-size: 100%;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
@@ -772,9 +772,42 @@ main {
   margin-block-start: 3px;
 }
 
+.conversation-heading {
+  margin: var(--sidebar-content-padding) 0 3px;
+}
+
+.conversation-heading > .settings-entry {
+  display: flex;
+  justify-content: flex-start;
+  gap: 4px;
+  min-block-size: 26px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground-color);
+}
+
+.conversation-heading > .settings-entry:is(:hover, :focus-visible) {
+  color: CanvasText;
+}
+
+.conversation-heading svg.lucide {
+  stroke: currentColor;
+}
+
+.conversation-heading [aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.conversation-list[inert] {
+  clip-path: inset(0 0 100%);
+  pointer-events: none;
+}
+
 .conversation-list {
   position: relative;
-  margin-block-start: 12px;
+  align-self: start;
+  max-block-size: 100%;
+  clip-path: inset(0 0 0%);
   display: grid;
   align-content: start;
   grid-auto-rows: max-content;

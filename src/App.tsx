@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, ArrowUp, Info, Palette, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquarePen } from "lucide-react";
+import { ArrowLeft, ArrowUp, ChevronDown, Info, Palette, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquarePen } from "lucide-react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -147,6 +147,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   const [thinkingEntry, setThinkingEntry] = useState<{ requestId: string; durationMs: number } | null>(null);
   const [storageError, setStorageError] = useState<"load" | "save" | "generation" | null>(null);
   const drafts = useRef(new Map<string, { text: string; attachments: ChatAttachment[] }>());
+  const [conversationsExpanded, setConversationsExpanded] = useState(true);
   const conversationList = useRef<HTMLElement>(null);
   const playListMotion = useRef<ReturnType<typeof captureConversationList>>(undefined);
   const { messages } = conversation;
@@ -1051,7 +1052,15 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
             >
               {copy.settings}
             </SettingsEntry>
-            <nav className="conversation-list" data-tauri-drag-region ref={conversationList} aria-label={copy.conversations}>
+            <h2 className="conversation-heading">
+              <button type="button" className="settings-entry" aria-expanded={conversationsExpanded}
+                aria-controls="conversation-list" onClick={() => setConversationsExpanded((expanded) => !expanded)}>
+                {copy.conversations}
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            </h2>
+            <nav id="conversation-list" className="conversation-list" data-tauri-drag-region
+              ref={conversationList} aria-label={copy.conversations} inert={!conversationsExpanded}>
               {(emptyConversation ? [conversation, ...history] : history).map((chat) => (
                 <SettingsEntry key={chat.id} leading={null} aria-current={chat.id === conversation.id ? "page" : undefined}
                   onClick={() => openConversation(chat)}>
