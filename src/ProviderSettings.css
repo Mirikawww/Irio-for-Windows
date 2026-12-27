@@ -423,9 +423,7 @@
 .provider-edit-action:disabled { opacity: 0.6; cursor: default; }
 .provider-delete-item { color: light-dark(#aa2424, #ff8b8b); }
 .provider-delete-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: block;
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 34px;
@@ -440,8 +438,6 @@
 }
 .provider-delete-item:hover { background: color-mix(in srgb, CanvasText 9%, transparent); }
 .provider-delete-item:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
-.provider-delete-item > svg { flex: none; }
-.provider-delete-item > svg.lucide { stroke: currentColor; }
 /* The provider sidebar narrows this form even at the default window size. */
 @container personal-settings (245px < width <= 310px) {
   .provider-fields .personal-row {

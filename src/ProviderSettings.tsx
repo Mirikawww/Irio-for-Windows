@@ -602,8 +602,7 @@ function ProviderMoreMenu({ label, tooltip, removeLabel, disabled, onDelete }: {
       <div ref={menu} className="provider-more-menu" id={id} popover="auto" aria-label={label}>
         <button type="button" className="provider-delete-item" autoFocus disabled={disabled}
           onClick={() => { menu.current?.hidePopover(); trigger.current?.focus(); onDelete(); }}>
-          <Trash2 size={14} aria-hidden="true" />
-          <span>{removeLabel}</span>
+          {removeLabel}
         </button>
       </div>
     </>
