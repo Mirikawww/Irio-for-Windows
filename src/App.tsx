@@ -685,7 +685,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       : animateMessageEntry ? 180 : 0;
     const userMessage: Message = {
       role: "user", text, attachments, sentAt: Date.now(),
-      model: { providerId: selected.providerId, keyIndex: selected.keyIndex, modelId: selected.modelId, effort },
+      model: { providerId: selected.providerId, modelId: selected.modelId, effort },
     };
     const userConversation = appendMessage(active, userMessage);
     const pendingMessage: Message = { role: "assistant", text: "", requestId, streaming: true, connecting: true, modelId: selected.modelId, modelName: selected.name, effort };
@@ -711,7 +711,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
       if (generationRuns.current.get(active.id)?.requestId !== requestId) return;
       return invoke("generate_response", {
         conversationId: active.id, requestId,
-        providerId: selected.providerId, keyIndex: selected.keyIndex, modelId: selected.modelId,
+        providerId: selected.providerId, modelId: selected.modelId,
         effort, streaming: true, messages: requestMessages, onEvent: channel,
       });
     }).catch((error: unknown) => receiveGenerationEvent({

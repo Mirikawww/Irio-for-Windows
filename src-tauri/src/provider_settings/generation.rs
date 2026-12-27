@@ -1011,7 +1011,6 @@ pub(crate) async fn generate_response(
     conversation_id: String,
     request_id: String,
     provider_id: String,
-    key_index: usize,
     model_id: String,
     effort: String,
     streaming: bool,
@@ -1039,15 +1038,10 @@ pub(crate) async fn generate_response(
             if !provider.enabled {
                 return Err("This provider is disabled".into());
             }
-            let key = provider
-                .api_keys
-                .get(key_index)
-                .ok_or("API key not found")?
-                .clone();
-            if !key.enabled {
-                return Err("This API key is disabled".into());
+            if provider.api_key.is_empty() {
+                return Err("API key not found".into());
             }
-            let cache = key
+            let cache = provider
                 .model_cache
                 .as_ref()
                 .ok_or("Refresh the model list before sending")?;
@@ -1076,7 +1070,7 @@ pub(crate) async fn generate_response(
             } else {
                 "application/json"
             };
-            let headers = generation_headers(provider.protocol, &provider, &key, accept)?;
+            let headers = generation_headers(provider.protocol, &provider, accept)?;
             let response = generation_client()?
                 .post(request.url)
                 .headers(headers)
@@ -1110,7 +1104,7 @@ pub(crate) async fn generate_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider_settings::{ApiKey, Header, Provider};
+    use crate::provider_settings::{Header, Provider};
     fn provider_json() -> Value {
         json!({"id":"example","name":"Example","protocol":"CHAT_COMPLETIONS","endpoint":"https://example.com","headers":[],"enabled":true})
     }
@@ -1343,16 +1337,10 @@ mod tests {
     fn generation_headers_apply_protocol_auth_and_provider_headers() {
         use reqwest::header::{AUTHORIZATION, HeaderValue};
         let mut provider: Provider = serde_json::from_value(provider_json()).unwrap();
-        let key = ApiKey {
-            name: "Primary".into(),
-            value: "private-key".into(),
-            enabled: true,
-            model_cache: None,
-        };
+        provider.api_key = "private-key".into();
         let headers = generation_headers(
             Protocol::ChatCompletions,
             &provider,
-            &key,
             "application/json",
         )
         .unwrap();
@@ -1360,12 +1348,12 @@ mod tests {
         assert!(headers.get(AUTHORIZATION).unwrap().is_sensitive());
         provider.protocol = Protocol::Anthropic;
         let headers =
-            generation_headers(Protocol::Anthropic, &provider, &key, "application/json").unwrap();
+            generation_headers(Protocol::Anthropic, &provider, "application/json").unwrap();
         assert_eq!(headers.get("x-api-key").unwrap(), "private-key");
         assert_eq!(headers.get("anthropic-version").unwrap(), "2023-06-01");
         provider.protocol = Protocol::Gemini;
         let headers =
-            generation_headers(Protocol::Gemini, &provider, &key, "application/json").unwrap();
+            generation_headers(Protocol::Gemini, &provider, "application/json").unwrap();
         assert_eq!(headers.get("x-goog-api-key").unwrap(), "private-key");
         provider.headers.push(Header {
             name: "X-Workspace".into(),
@@ -1374,7 +1362,6 @@ mod tests {
         let headers = generation_headers(
             Protocol::GeminiInteractions,
             &provider,
-            &key,
             "text/event-stream",
         )
         .unwrap();

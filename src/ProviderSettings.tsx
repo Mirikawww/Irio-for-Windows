@@ -1,15 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, Ref } from "react";
-import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { DeleteDialog, closeProviderDialog, startWindowDragFromDialogBackdrop } from "./DeleteDialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ModelIcon, modelMappings } from "@lobehub/icons";
-import { Braces, Check, ChevronDown, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Braces, Check, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, X } from "lucide-react";
 import { Alert, Button, LoadingBar, SettingsCard, SettingsDropdown, SettingsEntry, SettingsRow, Switch } from "./components";
 import type { Language } from "./appearance";
-import { loadProviders, modelDisplayName, maxProviderKeys, protocolLabel, protocolOptions, protocols, providerStore } from "./providerStore";
-import type { ApiKey, Header, HeadersDraft, ModelMetadata, Provider, ProviderDraft, ProviderError, Protocol } from "./providerStore";
+import { loadProviders, modelDisplayName, protocolLabel, protocolOptions, protocols, providerStore } from "./providerStore";
+import type { Header, HeadersDraft, ModelMetadata, Provider, ProviderDraft, ProviderError, Protocol } from "./providerStore";
 import { providerSettingsTitle } from "./settingsTitles";
 import "./ProviderSettings.css";
 
@@ -21,11 +20,7 @@ const copyByLanguage = {
   zh: {
     moreActions: "更多操作", providerActions: (name: string) => `${name}：更多操作`,
     add: "添加提供商", name: "名称", protocol: "协议", endpoint: "端点 URL", apiKey: "API 密钥",
-    manageKeys: "管理密钥", addKey: "添加密钥", keyName: "密钥名称", defaultKey: "默认密钥",
-    enableKey: (name: string) => "启用" + name, disableKey: (name: string) => "停用" + name,
-    removeKey: (name: string) => "移除" + name, copyKey: (name: string) => "复制" + name,
-    copiedKey: (name: string) => "已复制" + name, copyFailed: (name: string) => "复制" + name + "失败",
-    keyStatus: (enabled: number, total: number, created: number, limit: number) => "已开启 " + enabled + "/" + total + " 个，已创建 " + created + "/" + limit + " 个",
+    copyKey: "复制密钥", copiedKey: "已复制", copyFailed: "复制失败",
     headers: "自定义请求头", headerName: "请求头名称", headerValue: "请求头值", addHeader: "添加请求头",
     editHeadersJson: "JSON 编辑", editHeadersList: "键值列表", headersJson: "自定义请求头 JSON",
     invalidHeadersJson: "请输入有效的 JSON 对象，每个请求头名称必须唯一，值必须是字符串。",
@@ -34,19 +29,15 @@ const copyByLanguage = {
     select: "请先添加或选择一个提供商", loading: "正在读取提供商…", loadError: "无法读取提供商配置。", saveError: "无法保存提供商配置。", retry: "重试",
     invalidUrl: "请输入有效的 HTTP 或 HTTPS 端点。", invalidName: "请输入提供商名称。",
     invalidHeaders: "请求头名称必须有效且不能重复，值不能包含换行符。",
-    models: "模型", noKeys: "请先添加 API 密钥。", queryModels: "获取模型", refreshModels: "刷新模型",
+    models: "模型", noKey: "请先输入 API 密钥。", refreshModels: "刷新模型",
     enableModel: (name: string) => `启用 ${name}`, disableModel: (name: string) => `停用 ${name}`,
-    notFetched: "尚未获取模型列表。", noModels: "此密钥没有可用模型。", modelRequestFailed: "刷新模型列表失败。", disabledKey: "此密钥已停用。",
+    notFetched: "尚未获取模型列表。", noModels: "此密钥没有可用模型。", modelRequestFailed: "刷新模型列表失败。",
     providerDisabled: "此提供商已停用。", desktopModels: "请在桌面客户端查询模型。",
   },
   en: {
     moreActions: "More actions", providerActions: (name: string) => `${name}: More actions`,
     add: "Add provider", name: "Name", protocol: "Protocol", endpoint: "Endpoint URL", apiKey: "API key",
-    manageKeys: "Manage keys", addKey: "Add key", keyName: "Key name", defaultKey: "Default key",
-    enableKey: (name: string) => "Enable " + name, disableKey: (name: string) => "Disable " + name,
-    removeKey: (name: string) => "Remove " + name, copyKey: (name: string) => "Copy " + name,
-    copiedKey: (name: string) => "Copied " + name, copyFailed: (name: string) => "Couldn't copy " + name,
-    keyStatus: (enabled: number, total: number, created: number, limit: number) => enabled + "/" + total + " enabled, " + created + "/" + limit + " created",
+    copyKey: "Copy API key", copiedKey: "Copied", copyFailed: "Copy failed",
     headers: "Custom headers", headerName: "Header name", headerValue: "Header value", addHeader: "Add header",
     editHeadersJson: "Edit JSON", editHeadersList: "Key-value list", headersJson: "Custom headers JSON",
     invalidHeadersJson: "Enter a valid JSON object with unique header names and string values.",
@@ -55,23 +46,15 @@ const copyByLanguage = {
     select: "Add or select a provider first", loading: "Loading providers…", loadError: "Couldn’t load provider settings.", saveError: "Couldn’t save provider settings.", retry: "Retry",
     invalidUrl: "Enter a valid HTTP or HTTPS endpoint.", invalidName: "Enter a provider name.",
     invalidHeaders: "Use valid, unique header names and values without line breaks.",
-    models: "Models", noKeys: "Add an API key to view its models.", queryModels: "Get models", refreshModels: "Refresh models",
+    models: "Models", noKey: "Add an API key to view its models.", refreshModels: "Refresh models",
     enableModel: (name: string) => `Enable ${name}`, disableModel: (name: string) => `Disable ${name}`,
-    notFetched: "The model list hasn't been fetched yet.", noModels: "No models are available for this key.", modelRequestFailed: "Couldn't refresh the model list.", disabledKey: "This key is disabled.",
+    notFetched: "The model list hasn't been fetched yet.", noModels: "No models are available for this key.", modelRequestFailed: "Couldn't refresh the model list.",
     providerDisabled: "This provider is disabled.", desktopModels: "Open the desktop app to load models.",
   },
 };
 
-function preserveModelCaches(keys: ApiKey[], savedKeys: ApiKey[]) {
-  return keys.map(({ modelCache: _cache, ...key }) => {
-    const modelCache = savedKeys.find((saved) => saved.value === key.value)?.modelCache;
-    return modelCache ? { ...key, modelCache } : key;
-  });
-}
-
 function modelQueryIdentity(provider: Provider) {
-  return JSON.stringify([provider.endpoint, provider.protocol, provider.headers, provider.enabled,
-    provider.apiKeys.map(({ name, value, enabled }) => [name, value, enabled])]);
+  return JSON.stringify([provider.endpoint, provider.protocol, provider.headers, provider.enabled, provider.apiKey]);
 }
 
 const avatarHueSteps = 360_000;
@@ -123,7 +106,6 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
   const [adding, setAdding] = useState(false);
-  const [managingKeys, setManagingKeys] = useState(false);
   const editing = editor === "edit";
   const mounted = useRef(false);
   const latestProviders = useRef<Provider[]>([]);
@@ -135,10 +117,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
   }, []);
 
   useEffect(() => {
-    if (editor === null) {
-      setDraft(null);
-      setManagingKeys(false);
-    }
+    if (editor === null) setDraft(null);
   }, [editor]);
 
   useEffect(() => {
@@ -163,8 +142,10 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
     let savedSnapshot = next;
     // Serialize full-list snapshots so edits cannot race with each other, addition or deletion.
     const write = providerStore.pendingWrite.catch(() => {}).then(async () => {
-      savedSnapshot = next.map((provider) => ({ ...provider, apiKeys: preserveModelCaches(provider.apiKeys,
-        savedProviders.current.find(({ id }) => id === provider.id)?.apiKeys ?? []) }));
+      savedSnapshot = next.map(provider => {
+        const saved = savedProviders.current.find(item => item.id === provider.id);
+        return { ...provider, modelCache: saved?.apiKey === provider.apiKey ? saved.modelCache : undefined };
+      });
       if (isTauri()) await invoke("save_provider_settings", { providers: savedSnapshot });
       else providerStore.previewProviders = savedSnapshot;
       savedProviders.current = savedSnapshot;
@@ -177,7 +158,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
         setProviders(savedSnapshot);
         setDraft((current) => {
           const saved = savedSnapshot.find(({ id }) => id === current?.id);
-          return current && saved ? { ...current, apiKeys: preserveModelCaches(current.apiKeys, saved.apiKeys) } : current;
+          return current && saved && current.apiKey.trim() === saved.apiKey ? { ...current, modelCache: saved.modelCache } : current;
         });
       }
       return true;
@@ -216,86 +197,45 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
     const headers = readHeadersDraft(nextDraft.headers);
     if (!headers) return;
 
-    const provider = { ...nextDraft, name, endpoint, headers };
+    const provider = { ...nextDraft, name, endpoint, headers, apiKey: nextDraft.apiKey.trim() };
     const current = latestProviders.current.find(({ id }) => id === provider.id);
     if (!current || JSON.stringify(current) === JSON.stringify(provider)) return;
     void persist(latestProviders.current.map((item) => item.id === provider.id ? provider : item), false);
   }
 
-  async function saveProviderKeys(id: string, apiKeys: ApiKey[]) {
-    // Saving keys is independent of any incomplete edits in the detail form.
-    const current = latestProviders.current;
-    if (!current.some((provider) => provider.id === id)) return false;
-    apiKeys = preserveModelCaches(apiKeys, current.find((provider) => provider.id === id)!.apiKeys);
-    const saved = await persist(current.map((provider) => provider.id === id ? { ...provider, apiKeys } : provider), false);
-    if (saved && mounted.current) {
-      setDraft((provider) => provider?.id === id ? { ...provider, apiKeys } : provider);
-      setError((currentError) => currentError === "saveError" ? null : currentError);
+  function saveModelCache(queried: Provider, result: ProviderModels) {
+    if (result.status !== "loaded") return;
+    function updateProvider(provider: Provider) {
+      if (provider.id !== queried.id || modelQueryIdentity(provider) !== modelQueryIdentity(queried)) return provider;
+      const disabledModels = provider.modelCache?.disabledModels?.filter(id => result.models.includes(id));
+      return { ...provider, modelCache: { models: result.models, metadata: result.metadata, disabledModels } };
     }
-    return saved;
-  }
-
-  function saveModelCache(queried: Provider, groups: KeyModels[]) {
-    const { id, apiKeys: queriedKeys } = queried;
-    const updateCache = (keys: ApiKey[]) => {
-      if (keys.length !== queriedKeys.length) return null;
-      const unchanged = keys.every((key, index) => {
-        const queried = queriedKeys[index];
-        return key.name === queried.name && key.value === queried.value && key.enabled === queried.enabled;
-      });
-      if (!unchanged) return null;
-      let changed = false;
-      const apiKeys = keys.map((key, index) => {
-        const group = groups[index];
-        if (group.status !== "loaded") return key;
-        changed = true;
-        return {
-          ...key,
-          modelCache: {
-            models: group.models,
-            metadata: group.metadata,
-            disabledModels: (key.modelCache?.disabledModels ?? []).filter((model) => group.models.includes(model)),
-          },
-        };
-      });
-      return changed ? apiKeys : null;
-    };
-
-    const updateProvider = (provider: Provider) => {
-      if (provider.id !== id || modelQueryIdentity(provider) !== modelQueryIdentity(queried)) return provider;
-      const apiKeys = updateCache(provider.apiKeys);
-      return apiKeys ? { ...provider, apiKeys } : provider;
-    };
     latestProviders.current = latestProviders.current.map(updateProvider);
     savedProviders.current = savedProviders.current.map(updateProvider);
     if (!mounted.current) return;
     setProviders(savedProviders.current);
-    setDraft((current) => {
-      if (current?.id !== id) return current;
-      const apiKeys = updateCache(current.apiKeys);
-      return apiKeys ? { ...current, apiKeys } : current;
-    });
+    const saved = savedProviders.current.find(item => item.id === queried.id);
+    setDraft(current => current && saved && current.id === saved.id && current.apiKey.trim() === saved.apiKey
+      ? { ...current, modelCache: saved.modelCache } : current);
   }
 
-  async function setModelEnabled(queried: Provider, keyIndex: number, modelId: string, enabled: boolean) {
+  async function setModelEnabled(queried: Provider, modelId: string, enabled: boolean) {
     const write = providerStore.pendingWrite.catch(() => {}).then(async () => {
       const current = latestProviders.current.find(({ id }) => id === queried.id);
       if (!current || modelQueryIdentity(current) !== modelQueryIdentity(queried)) return false;
-      const key = current.apiKeys[keyIndex];
-      if (!key?.modelCache?.models.includes(modelId)) return false;
-      const disabledModels = new Set(key.modelCache.disabledModels ?? []);
+      const cache = current.modelCache;
+      if (!cache?.models.includes(modelId)) return false;
+      const disabledModels = new Set(cache.disabledModels ?? []);
       if (enabled) disabledModels.delete(modelId);
       else disabledModels.add(modelId);
-      const apiKeys = current.apiKeys.map((item, index) => index === keyIndex
-        ? { ...item, modelCache: { ...item.modelCache!, disabledModels: [...disabledModels] } }
-        : item);
-      const next = latestProviders.current.map((item) => item.id === current.id ? { ...item, apiKeys } : item);
+      const modelCache = { ...cache, disabledModels: [...disabledModels] };
+      const next = latestProviders.current.map(item => item.id === current.id ? { ...item, modelCache } : item);
       if (isTauri()) await invoke("save_provider_settings", { providers: next });
       else providerStore.previewProviders = next;
       latestProviders.current = savedProviders.current = next;
       if (mounted.current) {
         setProviders(next);
-        setDraft((draft) => draft?.id === current.id ? { ...draft, apiKeys } : draft);
+        setDraft((draft) => draft?.id === current.id ? { ...draft, modelCache } : draft);
       }
       return true;
     });
@@ -357,10 +297,6 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
         <DeleteDialog copy={copy} name={deleteTarget.name} saving={saving} error={errorText}
           onDismiss={() => { setDeleteTarget(null); setError(null); }} onConfirm={remove} />
       )}
-      {editing && draft && managingKeys && (
-        <ManageProviderKeysDialog copy={copy} initialKeys={draft.apiKeys}
-          onDismiss={() => setManagingKeys(false)} onSave={(keys) => saveProviderKeys(draft.id, keys)} />
-      )}
       <div className="provider-detail-scroll">
         <div className="provider-detail">
           {editing && draft ? (
@@ -387,8 +323,9 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
                   <input className="provider-input" id="provider-endpoint" dir="ltr" placeholder={protocols[draft.protocol][1]}
                     value={draft.endpoint} onChange={(event) => editProvider({ ...draft, endpoint: event.target.value })} />
                 </SettingsRow>
-                <SettingsRow label={<span>{copy.apiKey}</span>}>
-                  <Button aria-haspopup="dialog" onClick={() => setManagingKeys(true)}>{copy.manageKeys}</Button>
+                <SettingsRow label={<label htmlFor="provider-key">{copy.apiKey}</label>}>
+                  <ProviderKeyInput key={draft.id} id="provider-key" copy={copy} value={draft.apiKey}
+                    onChange={apiKey => editProvider({ ...draft, apiKey })} />
                 </SettingsRow>
                 <div className="personal-row provider-headers-section">
                   <ProviderHeadersEditor copy={copy} draft={draft.headers}
@@ -396,7 +333,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
                 </div>
               </SettingsCard>
               {errorText && !deleteTarget && <p className="personal-hint" role="alert">{errorText}</p>}
-              {selectedProvider && <ProviderModelGroups key={selectedProvider.id} provider={selectedProvider} copy={copy}
+              {selectedProvider && <ProviderModelList key={selectedProvider.id} provider={selectedProvider} copy={copy}
                 onModelsFetched={saveModelCache} onModelEnabledChange={setModelEnabled} />}
             </form>
           ) : (
@@ -420,7 +357,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
   );
 }
 
-type KeyModels = {
+type ProviderModels = {
   status: "loaded" | "error" | "disabled";
   models: string[];
   metadata: Record<string, ModelMetadata>;
@@ -459,86 +396,56 @@ function ModelRow({ modelId, metadata, copy, disabled, onToggle }: {
   );
 }
 
-function ModelKeyGroup({ name, index, renderModels }: {
-  name: string;
-  index: number;
-  renderModels: (index: number) => React.ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(index === 0);
-  const [hasOpened, setHasOpened] = useState(index === 0);
-  return (
-    <section className="provider-model-key-group">
-      <h3>
-        <button type="button" className="provider-model-key-heading" aria-expanded={expanded}
-          onClick={() => {
-            setHasOpened(true);
-            setExpanded((open) => !open);
-          }}>
-          <span>{name}</span>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
-      </h3>
-      <div className="provider-model-key-panel" inert={!expanded}>
-        <div>{hasOpened && renderModels(index)}</div>
-      </div>
-    </section>
-  );
-}
-
-function ProviderModelGroups({ provider, copy, onModelsFetched, onModelEnabledChange }: {
+function ProviderModelList({ provider, copy, onModelsFetched, onModelEnabledChange }: {
   provider: Provider;
   copy: (typeof copyByLanguage)[Language];
-  onModelsFetched: (provider: Provider, groups: KeyModels[]) => void;
-  onModelEnabledChange: (provider: Provider, keyIndex: number, modelId: string, enabled: boolean) => Promise<boolean>;
+  onModelsFetched: (provider: Provider, result: ProviderModels) => void;
+  onModelEnabledChange: (provider: Provider, modelId: string, enabled: boolean) => Promise<boolean>;
 }) {
-  const { id: providerId, endpoint, protocol, enabled, apiKeys } = provider;
+  const { id: providerId, endpoint, protocol, enabled, apiKey } = provider;
   const identity = modelQueryIdentity(provider);
-  const [lastQuery, setLastQuery] = useState<{ identity: string; groups: KeyModels[] | null; noticeId: string | null } | null>(null);
+  const [lastQuery, setLastQuery] = useState<{ identity: string; result: ProviderModels | null; noticeId: string | null } | null>(null);
   const [fetching, setFetching] = useState(false);
   const desktop = isTauri();
-  const canQuery = desktop && enabled && apiKeys.some((key) => key.enabled);
+  const canQuery = desktop && enabled && !!apiKey;
   const currentQuery = lastQuery?.identity === identity ? lastQuery : null;
   const refreshSequence = useRef(0);
-  const failedKeys = apiKeys.flatMap((key, index) =>
-    currentQuery?.groups?.[index]?.status === "error" ? [key.name || copy.defaultKey] : []);
 
   async function fetchModels() {
     if (!canQuery || fetching) return;
     setFetching(true);
     const noticeId = String(++refreshSequence.current);
     const query = providerStore.pendingWrite.catch(() => {}).then(async () => {
-      const groups = await invoke<KeyModels[]>("fetch_provider_models", { providerId, endpoint, protocol });
-      if (groups.length !== apiKeys.length) throw new Error("Model response did not match API keys");
-      onModelsFetched(provider, groups);
-      return groups;
+      const result = await invoke<ProviderModels>("fetch_provider_models", { providerId, endpoint, protocol });
+      onModelsFetched(provider, result);
+      return result;
     });
     providerStore.pendingWrite = query;
     try {
-      const groups = await query;
-      setLastQuery({ identity, groups, noticeId: groups.some((group) => group.status === "error") ? noticeId : null });
+      const result = await query;
+      setLastQuery({ identity, result, noticeId: result.status === "error" ? noticeId : null });
     } catch {
-      setLastQuery({ identity, groups: null, noticeId });
+      setLastQuery({ identity, result: null, noticeId });
     } finally {
       setFetching(false);
     }
   }
 
-  function renderModels(index: number) {
-    const liveGroup = currentQuery?.groups?.[index];
-    const cache = apiKeys[index].modelCache;
-    const models = liveGroup?.status === "loaded" ? liveGroup.models : cache?.models;
-    const metadata = { ...cache?.metadata, ...liveGroup?.metadata };
+  function renderModels() {
+    const liveResult = currentQuery?.result;
+    const cache = provider.modelCache;
+    const models = liveResult?.status === "loaded" ? liveResult.models : cache?.models;
+    const metadata = { ...cache?.metadata, ...liveResult?.metadata };
     const disabledModels = new Set(cache?.disabledModels ?? []);
     let status: string | null = null;
     if (!enabled) status = copy.providerDisabled;
-    else if (!apiKeys[index].enabled) status = copy.disabledKey;
-    else if (!cache && liveGroup?.status !== "loaded") status = desktop ? copy.notFetched : copy.desktopModels;
+    else if (!cache && liveResult?.status !== "loaded") status = desktop ? copy.notFetched : copy.desktopModels;
     return (
       <>
         {status && <p role="status">{status}</p>}
         {models && (models.length ? <ul>{models.map((model) => <ModelRow key={model} modelId={model}
           metadata={metadata[model]} copy={copy} disabled={disabledModels.has(model)}
-          onToggle={(enabled) => onModelEnabledChange(provider, index, model, enabled)} />)}</ul> : <p>{copy.noModels}</p>)}
+          onToggle={(enabled) => onModelEnabledChange(provider, model, enabled)} />)}</ul> : <p>{copy.noModels}</p>)}
       </>
     );
   }
@@ -559,22 +466,11 @@ function ProviderModelGroups({ provider, copy, onModelsFetched, onModelEnabledCh
       <Alert closeLabel={copy.close} notices={currentQuery?.noticeId ? [{
         kind: "modelRequestFailed",
         id: currentQuery.noticeId,
-        message: failedKeys.length && apiKeys.length > 1
-          ? `${copy.modelRequestFailed} (${failedKeys.join(", ")})`
-          : copy.modelRequestFailed,
+        message: copy.modelRequestFailed,
       }] : []} onDismiss={(id) => setLastQuery((query) =>
         query?.noticeId === id ? { ...query, noticeId: null } : query)} />
-      {apiKeys.length === 0 ? (
-        <p className="personal-hint">{copy.noKeys}</p>
-      ) : (
-        <div className="provider-model-key-groups">
-          {apiKeys.length === 1 ? (
-            <section className="provider-model-key-group">{renderModels(0)}</section>
-          ) : apiKeys.map(({ name }, index) => (
-            <ModelKeyGroup key={index + ":" + name} name={name || copy.defaultKey} index={index} renderModels={renderModels} />
-          ))}
-        </div>
-      )}
+      {apiKey ? <div className="provider-model-list">{renderModels()}</div>
+        : <p className="personal-hint">{copy.noKey}</p>}
     </section>
   );
 }
@@ -615,184 +511,6 @@ function ProviderAvatar({ provider, name = provider.name }: { provider: Pick<Pro
   );
 }
 
-function ManageProviderKeysDialog({ copy, initialKeys, onDismiss, onSave }: {
-  copy: (typeof copyByLanguage)[Language];
-  initialKeys: ApiKey[];
-  onDismiss: () => void;
-  onSave: (keys: ApiKey[]) => boolean | Promise<boolean>;
-}) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
-  const nextId = useRef(initialKeys.length);
-  const [keys, setKeys] = useState(() => initialKeys.map((key, index) => ({ ...key, id: index })));
-  const [copyStatuses, setCopyStatuses] = useState<Record<number, "copied" | "failed">>({});
-  const copyTimers = useRef(new Map<number, number>());
-  const [saving, setSaving] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const atLimit = keys.length >= maxProviderKeys;
-  const canSave = keys.every(({ name, value }) => name.trim() && value.trim());
-  const enabledCount = keys.filter(({ enabled }) => enabled).length;
-
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => {
-      element?.close();
-      for (const timer of copyTimers.current.values()) window.clearTimeout(timer);
-    };
-  }, []);
-
-  function addKey() {
-    if (atLimit) return;
-    const keyId = nextId.current++;
-    flushSync(() => setKeys([...keys, { id: keyId, name: "", value: "", enabled: true }]));
-    document.getElementById(`${id}-${keyId}-name`)?.focus();
-  }
-
-  function removeKey(index: number) {
-    const neighbor = keys[index + 1] ?? keys[index - 1];
-    const removed = keys[index];
-    const timer = copyTimers.current.get(removed.id);
-    if (timer !== undefined) window.clearTimeout(timer);
-    copyTimers.current.delete(removed.id);
-    setCopyStatuses((current) => {
-      const next = { ...current };
-      delete next[removed.id];
-      return next;
-    });
-    flushSync(() => setKeys(keys.filter((_, position) => position !== index)));
-    if (neighbor) document.getElementById(`${id}-${neighbor.id}-remove`)?.focus();
-    else addButton.current?.focus();
-  }
-
-  function updateKey(keyId: number, field: "name" | "value", value: string) {
-    setKeys((current) => current.map((key) => key.id === keyId ? { ...key, [field]: value } : key));
-    const timer = copyTimers.current.get(keyId);
-    if (timer !== undefined) window.clearTimeout(timer);
-    copyTimers.current.delete(keyId);
-    setCopyStatuses((current) => {
-      if (!(keyId in current)) return current;
-      const next = { ...current };
-      delete next[keyId];
-      return next;
-    });
-  }
-
-  function toggleKey(keyId: number) {
-    setKeys((current) => current.map((key) => key.id === keyId ? { ...key, enabled: !key.enabled } : key));
-  }
-
-  async function copyKey(keyId: number, value: string) {
-    if (!value) return;
-    let status: "copied" | "failed";
-    try {
-      if (isTauri()) await writeText(value);
-      else await navigator.clipboard.writeText(value);
-      status = "copied";
-    } catch {
-      status = "failed";
-    }
-    setCopyStatuses((current) => ({ ...current, [keyId]: status }));
-    const previousTimer = copyTimers.current.get(keyId);
-    if (previousTimer !== undefined) window.clearTimeout(previousTimer);
-    const timer = window.setTimeout(() => {
-      setCopyStatuses((current) => {
-        const next = { ...current };
-        delete next[keyId];
-        return next;
-      });
-      copyTimers.current.delete(keyId);
-    }, 1800);
-    copyTimers.current.set(keyId, timer);
-  }
-
-  const dismiss = () => closeProviderDialog(dialog.current);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canSave || saving || !dialog.current?.open || dialog.current.dataset.closing) return;
-    setSaving(true);
-    setSaveFailed(false);
-    const saved = await onSave(keys.map(({ name, value, enabled }) => ({ name: name.trim(), value: value.trim(), enabled })));
-    setSaving(false);
-    if (saved) void dismiss();
-    else setSaveFailed(true);
-  }
-
-  return (
-    <dialog ref={dialog} className="provider-add-dialog provider-keys-dialog personal-settings"
-      onMouseDown={startWindowDragFromDialogBackdrop}
-      aria-labelledby={`${id}-title`} aria-describedby={`${id}-status`}
-      onCancel={(event) => {
-        event.stopPropagation();
-        event.preventDefault();
-        if (!saving) void dismiss();
-      }}
-      onClose={(event) => {
-        event.stopPropagation();
-        if (!event.currentTarget.open) onDismiss();
-      }}>
-      <header className="provider-add-heading">
-        <h2 id={`${id}-title`}>{copy.manageKeys}</h2>
-        <Button variant="icon" className="provider-add-close" aria-label={copy.close} data-tooltip={copy.close}
-          autoFocus={atLimit} disabled={saving} onClick={() => void dismiss()}>
-          <X size={18} aria-hidden="true" />
-        </Button>
-      </header>
-      <p className="personal-hint provider-keys-status" id={`${id}-status`} role="status">
-        {copy.keyStatus(enabledCount, keys.length, keys.length, maxProviderKeys)}
-      </p>
-      <form autoComplete="off" onSubmit={(event) => void submit(event)}>
-        <div className="provider-keys-list">
-          {keys.map((key, index) => {
-            const keyName = key.name.trim() || copy.defaultKey;
-            const nameId = `${id}-${key.id}-name`;
-            const valueId = `${id}-${key.id}-value`;
-            return (
-              <fieldset key={key.id} className="provider-key-entry"
-                aria-label={keyName} disabled={saving}>
-                <Switch label={key.enabled ? copy.disableKey(keyName) : copy.enableKey(keyName)} checked={key.enabled}
-                  onToggle={() => toggleKey(key.id)} />
-                <input className="provider-input provider-key-name" id={nameId} value={key.name} required
-                  aria-label={copy.keyName} placeholder={copy.keyName}
-                  onChange={(event) => updateKey(key.id, "name", event.target.value)} />
-                <ProviderKeyInput id={valueId} value={key.value} copy={copy}
-                  onChange={(value) => updateKey(key.id, "value", value)} />
-                <Button className="provider-key-copy" disabled={!key.value}
-                  aria-label={copyStatuses[key.id] === "copied" ? copy.copiedKey(keyName)
-                    : copyStatuses[key.id] === "failed" ? copy.copyFailed(keyName) : copy.copyKey(keyName)}
-                  data-tooltip={copyStatuses[key.id] === "copied" ? copy.copiedKey(keyName)
-                    : copyStatuses[key.id] === "failed" ? copy.copyFailed(keyName) : copy.copyKey(keyName)}
-                  onClick={() => void copyKey(key.id, key.value)}>
-                  {copyStatuses[key.id] === "copied" ? <Check size={16} aria-hidden="true" />
-                    : copyStatuses[key.id] === "failed" ? <X size={16} aria-hidden="true" />
-                    : <Copy size={16} aria-hidden="true" />}
-                </Button>
-                <Button id={`${id}-${key.id}-remove`} className="provider-icon-button provider-key-delete"
-                  aria-label={copy.removeKey(keyName)} data-tooltip={copy.removeKey(keyName)} onClick={() => removeKey(index)}>
-                  <Trash2 size={16} aria-hidden="true" />
-                </Button>
-              </fieldset>
-            );
-          })}
-        </div>
-        <div className="provider-keys-toolbar">
-          <Button className="provider-action provider-add-key" ref={addButton} autoFocus={!atLimit}
-            disabled={atLimit || saving} onClick={addKey}>
-            <Plus size={14} aria-hidden="true" />{copy.addKey}
-          </Button>
-        </div>
-        {saveFailed && <p className="personal-hint" role="alert">{copy.saveError}</p>}
-        <div className="personal-actions provider-form-actions">
-          <Button disabled={saving} onClick={() => void dismiss()}>{copy.cancel}</Button>
-          <Button type="submit" className="provider-add-save" disabled={!canSave || saving}>{copy.save}</Button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-
 function ProviderKeyInput({ id, value, copy, onChange }: {
   id: string;
   value: string;
@@ -800,6 +518,19 @@ function ProviderKeyInput({ id, value, copy, onChange }: {
   onChange: (value: string) => void;
 }) {
   const [revealed, setRevealed] = useState(false);
+  const [copyState, setCopyState] = useState<"copyKey" | "copiedKey" | "copyFailed">("copyKey");
+  useEffect(() => {
+    if (copyState === "copyKey") return;
+    const timer = window.setTimeout(() => setCopyState("copyKey"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copyState]);
+  async function copyValue() {
+    try {
+      if (isTauri()) await writeText(value);
+      else await navigator.clipboard.writeText(value);
+      setCopyState("copiedKey");
+    } catch { setCopyState("copyFailed"); }
+  }
   const label = revealed ? copy.hideKey : copy.showKey;
   const toggleReveal = () => setRevealed((current) => !current);
   return (
@@ -811,12 +542,19 @@ function ProviderKeyInput({ id, value, copy, onChange }: {
       if (value.length > 0 && !event.repeat) toggleReveal();
     }}>
       <input className="provider-input" id={id} type={revealed ? "text" : "password"} autoComplete="new-password"
-        dir="ltr" required aria-label={copy.apiKey} placeholder={copy.apiKey}
+        dir="ltr" aria-label={copy.apiKey} spellCheck={false}
         value={value} onChange={(event) => {
           const next = event.target.value;
+          setCopyState("copyKey");
           if (!next) setRevealed(false);
           onChange(next);
         }} />
+      {value.length > 0 && (
+        <button type="button" className="provider-key-reveal provider-key-copy" aria-label={copy[copyState]}
+          data-tooltip={copy[copyState]} onClick={copyValue}>
+          {copyState === "copiedKey" ? <Check size={16} /> : copyState === "copyFailed" ? <X size={16} /> : <Copy size={16} />}
+        </button>
+      )}
       {value.length > 0 && (
         <button type="button" className="provider-key-reveal" aria-label={label} data-tooltip={label} aria-controls={id} aria-keyshortcuts="Alt+F8"
           onMouseDown={(event) => event.preventDefault()} onClick={toggleReveal}>
@@ -947,8 +685,7 @@ function AddProviderDialog({ language, saving, onDismiss, onSave }: {
   const [name, setName] = useState("");
   const [protocol, setProtocol] = useState<Protocol>("CHAT_COMPLETIONS");
   const [endpoint, setEndpoint] = useState("");
-  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
-  const [managingKeys, setManagingKeys] = useState(false);
+  const [apiKey, setApiKey] = useState("");
   const [headers, setHeaders] = useState<HeadersDraft>({ mode: "list", rows: [] });
   const [error, setError] = useState<{ id: string; kind: "invalidUrl" | "saveError" } | null>(null);
 
@@ -974,7 +711,7 @@ function AddProviderDialog({ language, saving, onDismiss, onSave }: {
     }
     const saved = await onSave({
       id: crypto.randomUUID(), name: name.trim(), protocol, endpoint: resolvedEndpoint,
-      apiKeys, headers: normalizedHeaders, enabled: true,
+      apiKey: apiKey.trim(), headers: normalizedHeaders, enabled: true,
     });
     if (saved) void dismiss();
     else setError({ id: crypto.randomUUID(), kind: "saveError" });
@@ -1012,9 +749,8 @@ function AddProviderDialog({ language, saving, onDismiss, onSave }: {
               }} />
           </fieldset>
           <fieldset disabled={saving}>
-            <legend>{copy.apiKey}</legend>
-            <Button className="provider-manage-keys" aria-haspopup="dialog"
-              onClick={() => setManagingKeys(true)}>{copy.manageKeys}</Button>
+            <legend><label htmlFor="new-provider-key">{copy.apiKey}</label></legend>
+            <ProviderKeyInput id="new-provider-key" value={apiKey} copy={copy} onChange={setApiKey} />
           </fieldset>
           <fieldset disabled={saving}>
             <ProviderHeadersEditor copy={copy} draft={headers} onChange={setHeaders} />
@@ -1027,10 +763,6 @@ function AddProviderDialog({ language, saving, onDismiss, onSave }: {
       </form>
       <Alert topLayer closeLabel={copy.close} notices={error ? [{ ...error, message: copy[error.kind] }] : []}
         onDismiss={(id) => setError((current) => current?.id === id ? null : current)} />
-      {managingKeys && (
-        <ManageProviderKeysDialog copy={copy} initialKeys={apiKeys}
-          onDismiss={() => setManagingKeys(false)} onSave={(keys) => { setApiKeys(keys); return true; }} />
-      )}
     </dialog>
   );
 }

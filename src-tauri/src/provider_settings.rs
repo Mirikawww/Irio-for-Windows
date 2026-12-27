@@ -9,7 +9,6 @@ use tauri::{AppHandle, Manager};
 
 pub(crate) mod generation;
 
-const MAX_PROVIDER_KEYS: usize = 10;
 static PROVIDER_SETTINGS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -30,7 +29,8 @@ struct Header {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ApiKey {
+struct LegacyKey {
+    #[serde(default)]
     name: String,
     value: String,
     #[serde(default = "default_enabled")]
@@ -76,27 +76,58 @@ pub(crate) struct Provider {
     protocol: Protocol,
     endpoint: String,
     #[serde(default)]
-    api_keys: Vec<ApiKey>,
-    #[serde(default, rename = "apiKey", skip_serializing)]
-    legacy_api_key: String,
+    api_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_cache: Option<ModelCache>,
     headers: Vec<Header>,
     enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     avatar_hue: Option<u32>,
 }
 
-fn normalize_api_keys(providers: &mut [Provider]) -> Result<(), &'static str> {
+fn normalize_providers(providers: &mut [Provider]) -> Result<(), &'static str> {
+    let mut ids = HashSet::new();
     for provider in providers {
-        if provider.api_keys.len() > MAX_PROVIDER_KEYS {
-            return Err("Too many API keys");
+        if !ids.insert(&provider.id) {
+            return Err("Duplicate provider ID");
         }
-        for key in &mut provider.api_keys {
-            key.name = key.name.trim().to_owned();
-            key.value = key.value.trim().to_owned();
-            if key.value.is_empty() || key.name.is_empty() {
-                return Err("Invalid API key entry");
-            }
+        provider.api_key = provider.api_key.trim().to_owned();
+        if provider.api_key.is_empty() {
+            provider.model_cache = None;
         }
+    }
+    Ok(())
+}
+
+// Read the old array only at the storage boundary. Stable IDs also migrate saved model choices.
+fn expand_provider(mut entry: Value, providers: &mut Vec<Provider>) -> Result<(), String> {
+    let keys: Vec<LegacyKey> = match entry.get_mut("apiKeys") {
+        Some(value) => serde_json::from_value(value.take()).map_err(|_| "Invalid saved keys")?,
+        None => Vec::new(),
+    };
+    let base: Provider = serde_json::from_value(entry).map_err(|_| "Invalid provider settings")?;
+    if keys.is_empty() {
+        providers.push(base);
+        return Ok(());
+    }
+    let split = keys.len() > 1;
+    for (index, key) in keys.into_iter().enumerate() {
+        let mut provider = base.clone();
+        if index > 0 {
+            provider.id = format!("{}:key:{index}", base.id);
+        }
+        if split {
+            let name = key.name.trim();
+            provider.name = if name.is_empty() {
+                format!("{} {}", base.name, index + 1)
+            } else {
+                format!("{} {name}", base.name)
+            };
+        }
+        provider.enabled &= key.enabled;
+        provider.api_key = key.value;
+        provider.model_cache = key.model_cache;
+        providers.push(provider);
     }
     Ok(())
 }
@@ -116,29 +147,10 @@ fn decode_provider_settings(bytes: &[u8]) -> Result<StoredProviders, String> {
         if entry["protocol"] == "MINIMAX_VIDEO" {
             retired.push(entry);
         } else {
-            providers.push(serde_json::from_value(entry).map_err(|_| "Invalid provider settings")?);
+            expand_provider(entry, &mut providers)?;
         }
     }
-    for provider in &mut providers {
-        let legacy_key = std::mem::take(&mut provider.legacy_api_key);
-        if provider.api_keys.is_empty() && !legacy_key.trim().is_empty() {
-            provider.api_keys.push(ApiKey {
-                name: String::new(),
-                value: legacy_key,
-                enabled: true,
-                model_cache: None,
-            });
-        }
-        // Older versions allowed the first key to be saved without a name.
-        if let Some(key) = provider
-            .api_keys
-            .first_mut()
-            .filter(|key| key.name.trim().is_empty())
-        {
-            key.name = "Default key".into();
-        }
-    }
-    normalize_api_keys(&mut providers)?;
+    normalize_providers(&mut providers)?;
     Ok(StoredProviders { providers, retired })
 }
 
@@ -173,7 +185,7 @@ pub(crate) fn save_provider_settings(
     let _guard = PROVIDER_SETTINGS_LOCK
         .lock()
         .map_err(|_| "Provider settings unavailable")?;
-    normalize_api_keys(&mut providers)?;
+    normalize_providers(&mut providers)?;
     let previous = read_provider_settings(&app)?;
     preserve_model_caches(&mut providers, &previous.providers);
     write_provider_settings(&app, &providers, &previous.retired)
@@ -181,22 +193,18 @@ pub(crate) fn save_provider_settings(
 
 fn preserve_model_caches(providers: &mut [Provider], previous: &[Provider]) {
     for provider in providers {
-        let saved = previous.iter().find(|saved| saved.id == provider.id);
-        for key in &mut provider.api_keys {
-            let requested_disabled_models = key.model_cache.take().map(|cache| cache.disabled_models);
-            key.model_cache = saved
-                .and_then(|saved| saved.api_keys.iter().find(|old| old.value == key.value))
-                .and_then(|old| old.model_cache.clone())
-                .map(|mut cache| {
-                    if let Some(disabled_models) = requested_disabled_models {
-                        cache.disabled_models = disabled_models
-                            .into_iter()
-                            .filter(|model| cache.models.contains(model))
-                            .collect();
-                    }
-                    cache
-                });
-        }
+        let requested = provider.model_cache.take().map(|cache| cache.disabled_models);
+        provider.model_cache = previous.iter()
+            .find(|old| old.id == provider.id && old.api_key == provider.api_key)
+            .and_then(|old| old.model_cache.clone())
+            .map(|mut cache| {
+                if let Some(disabled) = requested {
+                    cache.disabled_models = disabled.into_iter()
+                        .filter(|model| cache.models.contains(model))
+                        .collect();
+                }
+                cache
+            });
     }
 }
 
@@ -221,7 +229,7 @@ fn write_provider_settings(app: &AppHandle, providers: &[Provider], retired: &[V
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct KeyModels {
+pub(crate) struct ProviderModels {
     status: ModelListStatus,
     models: Vec<String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -325,30 +333,29 @@ fn next_model_page(protocol: Protocol, body: &Value) -> Option<(&'static str, &s
     .filter(|(_, cursor)| !cursor.is_empty())
 }
 
-async fn fetch_models_for_key(
+async fn fetch_models(
     client: &reqwest::Client,
     provider: &Provider,
-    key: &ApiKey,
-) -> KeyModels {
-    let cached_models = key
+) -> ProviderModels {
+    let cached_models = provider
         .model_cache
         .as_ref()
         .map(|cache| cache.models.clone())
         .unwrap_or_default();
-    let cached_metadata = key
+    let cached_metadata = provider
         .model_cache
         .as_ref()
         .map(|cache| cache.metadata.clone())
         .unwrap_or_default();
-    let (status, models) = if !provider.enabled || !key.enabled {
+    let (status, models) = if !provider.enabled || provider.api_key.is_empty() {
         (ModelListStatus::Disabled, cached_models)
     } else {
-        match request_key_models(client, provider, key).await {
+        match request_models(client, provider).await {
             Ok(models) => (ModelListStatus::Loaded, models),
             Err(()) => (ModelListStatus::Error, cached_models),
         }
     };
-    KeyModels {
+    ProviderModels {
         status,
         models,
         metadata: cached_metadata,
@@ -480,22 +487,7 @@ async fn request_model_catalog_metadata(
     model_catalog_metadata(&body, &requested)
 }
 
-fn apply_model_catalog_metadata(groups: &mut [KeyModels], catalog: &HashMap<String, ModelMetadata>) {
-    for group in groups {
-        if matches!(group.status, ModelListStatus::Loaded) {
-            group
-                .metadata
-                .retain(|model, _| group.models.iter().any(|fetched| fetched == model));
-        }
-        for model in &group.models {
-            if let Some(metadata) = catalog.get(model) {
-                group.metadata.insert(model.clone(), metadata.clone());
-            }
-        }
-    }
-}
-
-fn generation_headers(protocol: Protocol, provider: &Provider, key: &ApiKey, accept: &str) -> Result<reqwest::header::HeaderMap, String> {
+fn generation_headers(protocol: Protocol, provider: &Provider, accept: &str) -> Result<reqwest::header::HeaderMap, String> {
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION};
     let mut headers = HeaderMap::new();
     headers.insert(ACCEPT, HeaderValue::from_str(accept).map_err(|_| "Invalid response type")?);
@@ -507,29 +499,28 @@ fn generation_headers(protocol: Protocol, provider: &Provider, key: &ApiKey, acc
         headers.insert(name, value);
     }
     if matches!(protocol, Protocol::Gemini | Protocol::GeminiInteractions) {
-        let mut value = HeaderValue::from_str(&key.value).map_err(|_| "Invalid API key")?;
+        let mut value = HeaderValue::from_str(&provider.api_key).map_err(|_| "Invalid API key")?;
         value.set_sensitive(true);
         headers.insert("x-goog-api-key", value);
     } else if protocol == Protocol::Anthropic {
-        let mut value = HeaderValue::from_str(&key.value).map_err(|_| "Invalid API key")?;
+        let mut value = HeaderValue::from_str(&provider.api_key).map_err(|_| "Invalid API key")?;
         value.set_sensitive(true);
         headers.insert("x-api-key", value);
     } else {
-        let mut value = HeaderValue::from_str(&format!("Bearer {}", key.value)).map_err(|_| "Invalid API key")?;
+        let mut value = HeaderValue::from_str(&format!("Bearer {}", provider.api_key)).map_err(|_| "Invalid API key")?;
         value.set_sensitive(true);
         headers.insert(AUTHORIZATION, value);
     }
     Ok(headers)
 }
 
-async fn request_key_models(
+async fn request_models(
     client: &reqwest::Client,
     provider: &Provider,
-    key: &ApiKey,
 ) -> Result<Vec<String>, ()> {
     let url = model_list_url(provider).ok_or(())?;
     let protocol = provider.protocol;
-    let headers = generation_headers(protocol, provider, key, "application/json").map_err(|_| ())?;
+    let headers = generation_headers(protocol, provider, "application/json").map_err(|_| ())?;
 
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut models = Vec::new();
@@ -569,7 +560,7 @@ pub(crate) async fn fetch_provider_models(
     provider_id: String,
     endpoint: String,
     protocol: Protocol,
-) -> Result<Vec<KeyModels>, String> {
+) -> Result<ProviderModels, String> {
     let providers = load_provider_settings(app.clone())?;
     let provider = providers
         .into_iter()
@@ -582,21 +573,12 @@ pub(crate) async fn fetch_provider_models(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Unable to initialize model service")?;
-    let groups = futures_util::future::join_all(
-        provider
-            .api_keys
-            .iter()
-            .map(|key| fetch_models_for_key(&client, &provider, key)),
-    )
-    .await;
-    let model_ids: Vec<String> = groups
-        .iter()
-        .filter(|group| matches!(group.status, ModelListStatus::Loaded))
-        .flat_map(|group| group.models.iter().cloned())
-        .collect();
-    let catalog_metadata = request_model_catalog_metadata(&client, &model_ids).await;
-    let mut groups = groups;
-    apply_model_catalog_metadata(&mut groups, &catalog_metadata);
+    let mut group = fetch_models(&client, &provider).await;
+    if matches!(group.status, ModelListStatus::Loaded) {
+        let catalog = request_model_catalog_metadata(&client, &group.models).await;
+        group.metadata.retain(|model, _| group.models.contains(model));
+        group.metadata.extend(catalog);
+    }
     let _guard = PROVIDER_SETTINGS_LOCK
         .lock()
         .map_err(|_| "Provider settings unavailable")?;
@@ -605,48 +587,26 @@ pub(crate) async fn fetch_provider_models(
         .iter_mut()
         .find(|item| item.id == provider_id)
         .ok_or("Provider not found")?;
-    let keys_unchanged = latest_provider.api_keys.len() == provider.api_keys.len()
-        && latest_provider
-            .api_keys
-            .iter()
-            .zip(&provider.api_keys)
-            .all(|(latest, queried)| {
-                latest.name == queried.name
-                    && latest.value == queried.value
-                    && latest.enabled == queried.enabled
-            });
     if latest_provider.endpoint != provider.endpoint
         || latest_provider.protocol != provider.protocol
         || latest_provider.headers != provider.headers
         || latest_provider.enabled != provider.enabled
-        || !keys_unchanged
+        || latest_provider.api_key != provider.api_key
     {
         return Err("Provider settings changed while fetching models".into());
     }
-    let mut cache_changed = false;
-    for (key, group) in latest_provider.api_keys.iter_mut().zip(&groups) {
-        if matches!(group.status, ModelListStatus::Loaded) {
-            key.model_cache = Some(ModelCache {
-                models: group.models.clone(),
-                metadata: group.metadata.clone(),
-                disabled_models: key
-                    .model_cache
-                    .as_ref()
-                    .map(|cache| {
-                        cache.disabled_models.iter()
-                            .filter(|model| group.models.contains(model))
-                            .cloned()
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            });
-            cache_changed = true;
-        }
-    }
-    if cache_changed {
+    if matches!(group.status, ModelListStatus::Loaded) {
+        let mut disabled_models = latest_provider.model_cache.take()
+            .map(|cache| cache.disabled_models).unwrap_or_default();
+        disabled_models.retain(|model| group.models.contains(model));
+        latest_provider.model_cache = Some(ModelCache {
+            models: group.models.clone(),
+            metadata: group.metadata.clone(),
+            disabled_models,
+        });
         write_provider_settings(&app, &latest_providers, &retired)?;
     }
-    Ok(groups)
+    Ok(group)
 }
 
 #[cfg(windows)]
@@ -821,6 +781,34 @@ mod tests {
     }
 
     #[test]
+    fn legacy_keys_split_into_stable_independent_providers() {
+        let mut multi = provider_json();
+        multi["headers"] = json!([{"name":"X-Project", "value":"project"}]);
+        multi["apiKeys"] = json!([
+            {"name":"Primary", "value":"first", "modelCache":{"models":["a"]}},
+            {"name":"Backup", "value":"second", "enabled":false, "modelCache":{"models":["b"], "disabledModels":["b"]}}
+        ]);
+        let bytes = serde_json::to_vec(&[multi]).unwrap();
+        let first = decode_provider_settings(&bytes).unwrap();
+        let rows = serde_json::to_value(&first.providers).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["id"], "example");
+        assert_eq!(rows[1]["id"], "example:key:1");
+        assert_eq!(rows[0]["name"], "Example Primary");
+        assert_eq!(rows[1]["name"], "Example Backup");
+        assert_eq!(rows[0]["apiKey"], "first");
+        assert_eq!(rows[1]["apiKey"], "second");
+        assert_eq!(rows[0]["enabled"], true);
+        assert_eq!(rows[1]["enabled"], false);
+        assert_eq!(rows[1]["modelCache"]["disabledModels"], json!(["b"]));
+        assert_eq!(rows[0]["headers"], rows[1]["headers"]);
+        assert!(rows[0].get("apiKeys").is_none());
+        let saved = encode_provider_settings(&first.providers, &first.retired).unwrap();
+        let reloaded = decode_provider_settings(&saved).unwrap();
+        assert_eq!(serde_json::to_value(reloaded.providers).unwrap(), rows);
+    }
+
+    #[test]
     fn model_caches_survive_settings_edits_but_clear_for_replaced_keys() {
         let mut value = provider_json();
         value["apiKeys"] = json!([
@@ -829,53 +817,53 @@ mod tests {
         ]);
         let previous = decode_provider_settings(&serde_json::to_vec(&[value]).unwrap()).unwrap().providers;
         let mut edited = previous.clone();
-        edited[0].api_keys[0].name = "Renamed".into();
-        edited[0].api_keys[0].enabled = false;
-        edited[0].api_keys[0].model_cache = None;
+        edited[0].name = "Renamed".into();
+        edited[0].enabled = false;
+        edited[0].model_cache = None;
         preserve_model_caches(&mut edited, &previous);
         let serialized = serde_json::to_value(&edited).unwrap();
         assert_eq!(
-            serialized[0]["apiKeys"][0]["modelCache"]["models"],
+            serialized[0]["modelCache"]["models"],
             json!(["cached-model"])
         );
-        edited[0].api_keys[0].model_cache.as_mut().unwrap().disabled_models = vec!["cached-model".into()];
+        edited[0].model_cache.as_mut().unwrap().disabled_models = vec!["cached-model".into()];
         preserve_model_caches(&mut edited, &previous);
         assert_eq!(
-            edited[0].api_keys[0].model_cache.as_ref().unwrap().disabled_models,
+            edited[0].model_cache.as_ref().unwrap().disabled_models,
             ["cached-model"]
         );
-        assert!(serialized[0]["apiKeys"][1].get("modelCache").is_none());
-        edited[0].api_keys.swap(0, 1);
+        assert!(serialized[1].get("modelCache").is_none());
+        edited.swap(0, 1);
         preserve_model_caches(&mut edited, &previous);
-        assert!(edited[0].api_keys[1].model_cache.is_some());
-        edited[0].api_keys[1].value = "replacement".into();
+        assert!(edited[1].model_cache.is_some());
+        edited[1].api_key = "replacement".into();
         preserve_model_caches(&mut edited, &previous);
-        assert!(edited[0].api_keys[1].model_cache.is_none());
+        assert!(edited[1].model_cache.is_none());
     }
 
     #[test]
-    fn each_enabled_key_gets_its_own_models_or_error() {
+    fn each_provider_gets_its_own_models_or_error() {
         use std::io::{BufRead, BufReader, Write};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut provider: Provider = serde_json::from_value(provider_json()).unwrap();
         provider.endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let mut providers = Vec::new();
         for (value, enabled) in [
             ("primary", true),
             ("backup", true),
             ("expired", true),
             ("disabled", false),
         ] {
-            provider.api_keys.push(ApiKey {
-                name: value.into(),
-                value: value.into(),
+            providers.push(Provider {
+                api_key: value.into(),
                 enabled,
-                model_cache: None,
+                ..provider.clone()
             });
         }
 
-        for key in &mut provider.api_keys[2..] {
-            key.model_cache = Some(ModelCache {
+        for item in &mut providers[2..] {
+            item.model_cache = Some(ModelCache {
                 models: vec!["cached-model".into()],
                 metadata: HashMap::new(),
                 disabled_models: Vec::new(),
@@ -929,10 +917,7 @@ mod tests {
         let groups = tauri::async_runtime::block_on(async {
             let client = reqwest::Client::builder().no_proxy().build().unwrap();
             futures_util::future::join_all(
-                provider
-                    .api_keys
-                    .iter()
-                    .map(|key| fetch_models_for_key(&client, &provider, key)),
+                providers.iter().map(|item| fetch_models(&client, item)),
             )
             .await
         });
@@ -950,78 +935,37 @@ mod tests {
     }
 
     #[test]
-    fn legacy_unnamed_keys_receive_a_default_name() {
+    fn split_does_not_reenable_a_disabled_provider() {
+        let mut multi = provider_json();
+        multi["enabled"] = json!(false);
+        multi["apiKeys"] = json!([{"value":"first"}, {"name":"B", "value":"second", "enabled":true}]);
+        let bytes = serde_json::to_vec(&[multi]).unwrap();
+        let rows = decode_provider_settings(&bytes).unwrap().providers;
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|provider| !provider.enabled));
+        assert_eq!(rows[0].name, "Example 1");
+    }
+
+    #[test]
+    fn single_and_empty_providers_keep_their_identity() {
         let mut single = provider_json();
-        single["apiKey"] = json!("synthetic-credential");
-        let mut multiple = provider_json();
-        multiple["apiKeys"] = json!([
-            { "name": "", "value": "synthetic-credential", "enabled": false },
-            { "name": "Backup", "value": "synthetic-backup" }
-        ]);
-
-        let bytes = serde_json::to_vec(&[single, multiple]).unwrap();
-        let providers = decode_provider_settings(&bytes).unwrap().providers;
-        let serialized = serde_json::to_value(providers).unwrap();
-        assert!(serialized[0].get("apiKey").is_none());
-        assert_eq!(
-            serialized[0]["apiKeys"][0],
-            json!({
-                "name": "Default key", "value": "synthetic-credential", "enabled": true
-            })
-        );
-        assert_eq!(
-            serialized[1]["apiKeys"][0],
-            json!({
-                "name": "Default key", "value": "synthetic-credential", "enabled": false
-            })
-        );
-        assert_eq!(serialized[1]["apiKeys"][1]["name"], "Backup");
-    }
-
-    #[test]
-    fn existing_named_keys_default_to_enabled_but_preserve_explicit_state() {
-        let legacy_named_key: ApiKey = serde_json::from_value(json!({
-            "name": "Primary", "value": "synthetic-credential"
-        }))
-        .unwrap();
-        assert!(legacy_named_key.enabled);
-
-        let disabled_key: ApiKey = serde_json::from_value(json!({
-            "name": "Backup", "value": "synthetic-backup", "enabled": false
-        }))
-        .unwrap();
-        assert_eq!(
-            serde_json::to_value(disabled_key).unwrap()["enabled"],
-            false
-        );
-    }
-
-    #[test]
-    fn provider_keys_enforce_count_and_required_fields() {
-        let mut provider: Provider = serde_json::from_value(provider_json()).unwrap();
-        for index in 0..MAX_PROVIDER_KEYS {
-            provider.api_keys.push(ApiKey {
-                name: format!("Key {index}"),
-                value: format!("synthetic-credential-{index}"),
-                enabled: index != 1,
-                model_cache: None,
-            });
-        }
-        let providers = std::slice::from_mut(&mut provider);
-        assert_eq!(normalize_api_keys(providers), Ok(()));
-        providers[0].api_keys.push(ApiKey {
-            name: "Extra".into(),
-            value: "synthetic-extra".into(),
-            enabled: true,
-            model_cache: None,
-        });
-        assert_eq!(normalize_api_keys(providers), Err("Too many API keys"));
-        providers[0].api_keys.pop();
-        providers[0].api_keys[0].name = "   ".into();
-        assert_eq!(normalize_api_keys(providers), Err("Invalid API key entry"));
-        providers[0].api_keys[0].name = "Named key".into();
-        providers[0].api_keys[0].value = "   ".into();
-        assert_eq!(normalize_api_keys(providers), Err("Invalid API key entry"));
+        single["apiKey"] = json!(" original ");
+        let mut empty = provider_json();
+        empty["id"] = json!("empty");
+        empty["apiKeys"] = json!([]);
+        let mut named = provider_json();
+        named["id"] = json!("named");
+        named["enabled"] = json!(false);
+        named["apiKeys"] = json!([{"name":"Only", "value":"one"}]);
+        let bytes = serde_json::to_vec(&[single, empty, named]).unwrap();
+        let rows = decode_provider_settings(&bytes).unwrap().providers;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].api_key, "original");
+        assert_eq!(rows[1].api_key, "");
+        assert_eq!(rows[2].id, "named");
+        assert_eq!(rows[2].name, "Example");
+        assert_eq!(rows[2].api_key, "one");
+        assert!(!rows[2].enabled);
     }
 
     #[cfg(windows)]

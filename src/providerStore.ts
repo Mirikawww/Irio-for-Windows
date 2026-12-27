@@ -18,21 +18,20 @@ export type ModelMetadata = {
   name?: string;
 };
 export type ModelListCache = { models: string[]; metadata?: Record<string, ModelMetadata>; disabledModels?: string[] };
-export type ApiKey = { name: string; value: string; enabled: boolean; modelCache?: ModelListCache };
-export const maxProviderKeys = 10;
 export type Provider = {
   id: string;
   name: string;
   protocol: Protocol;
   endpoint: string;
-  apiKeys: ApiKey[];
+  apiKey: string;
+  modelCache?: ModelListCache;
   headers: Header[];
   enabled: boolean;
   avatarHue?: number;
 };
 export type ProviderDraft = Omit<Provider, "headers"> & { headers: HeadersDraft };
 export type ComposerModel = {
-  providerId: string; provider: string; keyIndex: number; keyName: string; modelId: string; name: string;
+  providerId: string; provider: string; modelId: string; name: string;
 };
 
 // Browser previews keep credentials in memory for the current session.
@@ -53,18 +52,13 @@ export function modelDisplayName(name: string) {
 
 export async function loadComposerModels(): Promise<ComposerModel[]> {
   const providers = await loadProviders();
-  return providers.filter((provider) => provider.enabled).flatMap((provider) => {
-    const models: ComposerModel[] = [];
-    for (const [keyIndex, key] of provider.apiKeys.entries()) {
-      if (!key.enabled || !key.modelCache) continue;
-      const { metadata, disabledModels } = key.modelCache;
-      const disabled = new Set(disabledModels);
-      for (const modelId of new Set(key.modelCache.models)) {
-        if (disabled.has(modelId)) continue;
-        const name = modelDisplayName(metadata?.[modelId]?.name || modelId);
-        models.push({ providerId: provider.id, provider: provider.name, keyIndex, keyName: key.name, modelId, name });
-      }
-    }
-    return models;
+  return providers.flatMap((provider) => {
+    if (!provider.enabled || !provider.apiKey || !provider.modelCache) return [];
+    const { models, metadata, disabledModels } = provider.modelCache;
+    const disabled = new Set(disabledModels);
+    return [...new Set(models)].filter(id => !disabled.has(id)).map(modelId => ({
+      providerId: provider.id, provider: provider.name, modelId,
+      name: modelDisplayName(metadata?.[modelId]?.name || modelId),
+    }));
   });
 }

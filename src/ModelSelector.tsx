@@ -29,25 +29,18 @@ export function ModelSelector({ language, selection, onConfigure }: Props) {
   const [cursor, setCursor] = useState(0);
   const terms = query.trim().toLowerCase().split(/\s+/);
   const results = query.trim() ? models.filter((model) => {
-    const text = `${model.name} ${model.modelId} ${model.provider} ${model.keyName}`.toLowerCase();
+    const text = `${model.name} ${model.modelId} ${model.provider}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   }) : models;
   const active = Math.min(cursor, results.length - 1);
-  type KeyGroup = { index: number; name: string; start: number; items: ComposerModel[] };
-  const providers: { id: string; name: string; keys: KeyGroup[] }[] = [];
+  const providers: { id: string; name: string; start: number; items: ComposerModel[] }[] = [];
   if (open) results.forEach((model, index) => {
     let provider = providers[providers.length - 1];
     if (provider?.id !== model.providerId) {
-      provider = { id: model.providerId, name: model.provider, keys: [] };
+      provider = { id: model.providerId, name: model.provider, start: index, items: [] };
       providers.push(provider);
     }
-    let key = provider.keys[provider.keys.length - 1];
-    if (key?.index !== model.keyIndex) {
-      const name = model.keyName || (language === "zh" ? "默认密钥" : "Default key");
-      key = { index: model.keyIndex, name, start: index, items: [] };
-      provider.keys.push(key);
-    }
-    key.items.push(model);
+    provider.items.push(model);
   });
 
   function fitPanel() {
@@ -119,19 +112,14 @@ export function ModelSelector({ language, selection, onConfigure }: Props) {
         </div>
         <div className="model-results" id={`${id}-models`} role="listbox" aria-label={copy.choose}>
           {providers.map((provider) => (
-            <div key={provider.id} className="model-provider-group" role="presentation">
+            <div key={provider.id} className="model-provider-group" role="group" aria-label={provider.name}>
               <div className="model-group-title" aria-hidden="true">{provider.name}</div>
-              {provider.keys.map((group) => (
-                <div role="group" key={group.index} aria-label={provider.name + " / " + group.name}>
-                  <div className="model-group-title model-key-title" aria-hidden="true">{group.name}</div>
-                  {group.items.map((model, index) => (
-                    <button type="button" role="option" tabIndex={-1} key={model.modelId}
-                      id={id + "-" + (group.start + index)} aria-selected={model === selected}
-                      data-active={group.start + index === active || undefined} onClick={() => select(model)}>
-                      <ModelOptionContent model={model} selected={model === selected} />
-                    </button>
-                  ))}
-                </div>
+              {provider.items.map((model, index) => (
+                <button type="button" role="option" tabIndex={-1} key={model.modelId}
+                  id={id + "-" + (provider.start + index)} aria-selected={model === selected}
+                  data-active={provider.start + index === active || undefined} onClick={() => select(model)}>
+                  <ModelOptionContent model={model} selected={model === selected} />
+                </button>
               ))}
             </div>
           ))}
