@@ -280,6 +280,15 @@ main {
   overflow: clip;
 }
 
+.window-layout[data-sidebar-collapsed="false"] > main {
+  border-start-start-radius: var(--settings-control-radius);
+  border-end-start-radius: var(--settings-control-radius);
+}
+
+.window-layout[data-motion="full"] > main {
+  transition: border-radius 280ms cubic-bezier(0.22, 0.78, 0.18, 1);
+}
+
 .home-page {
   --chat-inline-inset: max(clamp(12px, 4vw, 28px), (100% - 760px) / 2);
   --composer-bottom-inset: var(--chat-composer-inset, 20px);
