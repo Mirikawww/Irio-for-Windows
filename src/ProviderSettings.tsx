@@ -106,6 +106,9 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
   const [adding, setAdding] = useState(false);
+  const refreshing = useRef(new Set<string>());
+  const [fetchingIds, setFetchingIds] = useState<Set<string>>(() => new Set());
+  const [modelError, setModelError] = useState<{ id: string; name: string } | null>(null);
   const editing = editor === "edit";
   const mounted = useRef(false);
   const latestProviders = useRef<Provider[]>([]);
@@ -203,6 +206,41 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
     void persist(latestProviders.current.map((item) => item.id === provider.id ? provider : item), false);
   }
 
+  async function addProvider(provider: Provider) {
+    const current = latestProviders.current;
+    const used = new Set(current.flatMap(({ avatarHue }) => avatarHue === undefined ? [] : [avatarHue]));
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const added = { ...provider, avatarHue: pickAvatarHue(used, seed) };
+    const saved = await persist([...current, added]);
+    if (saved) refreshModels(added);
+    return saved;
+  }
+
+  function refreshModels(provider: Provider) {
+    const { id: providerId, endpoint, protocol } = provider;
+    if (!isTauri() || !provider.enabled || !provider.apiKey || refreshing.current.has(providerId)) return;
+    refreshing.current.add(providerId);
+    if (mounted.current) setFetchingIds(new Set(refreshing.current));
+    const isCurrent = () => latestProviders.current.some(item =>
+      item.id === providerId && modelQueryIdentity(item) === modelQueryIdentity(provider));
+    const reportFailure = () => {
+      if (mounted.current && isCurrent()) setModelError({ id: crypto.randomUUID(), name: provider.name });
+    };
+    providerStore.pendingWrite = providerStore.pendingWrite.catch(() => {}).then(async () => {
+      try {
+        if (!isCurrent()) return;
+        const result = await invoke<ProviderModels>("fetch_provider_models", { providerId, endpoint, protocol });
+        if (result.status === "error") reportFailure();
+        else saveModelCache(provider, result);
+      } catch {
+        reportFailure();
+      } finally {
+        refreshing.current.delete(providerId);
+        if (mounted.current) setFetchingIds(new Set(refreshing.current));
+      }
+    });
+  }
+
   function saveModelCache(queried: Provider, result: ProviderModels) {
     if (result.status !== "loaded") return;
     function updateProvider(provider: Provider) {
@@ -286,13 +324,12 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
       </nav>
       {adding && providers && (
         <AddProviderDialog language={language} saving={saving} onDismiss={() => { setAdding(false); setError(null); }}
-          onSave={(provider) => {
-            const current = latestProviders.current;
-            const used = new Set(current.flatMap(({ avatarHue }) => avatarHue === undefined ? [] : [avatarHue]));
-            const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-            return persist([...current, { ...provider, avatarHue: pickAvatarHue(used, seed) }]);
-          }} />
+          onSave={addProvider} />
       )}
+      <Alert closeLabel={copy.close} notices={modelError ? [{
+        kind: "modelRequestFailed", id: modelError.id,
+        message: modelError.name + " " + copy.modelRequestFailed,
+      }] : []} onDismiss={id => setModelError(current => current?.id === id ? null : current)} />
       {deleteTarget && (
         <DeleteDialog copy={copy} name={deleteTarget.name} saving={saving} error={errorText}
           onDismiss={() => { setDeleteTarget(null); setError(null); }} onConfirm={remove} />
@@ -334,7 +371,7 @@ export function ProviderSettings({ language, editor, onEditorChange, headingRef 
               </SettingsCard>
               {errorText && !deleteTarget && <p className="personal-hint" role="alert">{errorText}</p>}
               {selectedProvider && <ProviderModelList key={selectedProvider.id} provider={selectedProvider} copy={copy}
-                onModelsFetched={saveModelCache} onModelEnabledChange={setModelEnabled} />}
+                fetching={fetchingIds.has(selectedProvider.id)} onRefresh={refreshModels} onModelEnabledChange={setModelEnabled} />}
             </form>
           ) : (
             <>
@@ -396,50 +433,25 @@ function ModelRow({ modelId, metadata, copy, disabled, onToggle }: {
   );
 }
 
-function ProviderModelList({ provider, copy, onModelsFetched, onModelEnabledChange }: {
+function ProviderModelList({ provider, copy, fetching, onRefresh, onModelEnabledChange }: {
   provider: Provider;
   copy: (typeof copyByLanguage)[Language];
-  onModelsFetched: (provider: Provider, result: ProviderModels) => void;
+  fetching: boolean;
+  onRefresh: (provider: Provider) => void;
   onModelEnabledChange: (provider: Provider, modelId: string, enabled: boolean) => Promise<boolean>;
 }) {
-  const { id: providerId, endpoint, protocol, enabled, apiKey } = provider;
-  const identity = modelQueryIdentity(provider);
-  const [lastQuery, setLastQuery] = useState<{ identity: string; result: ProviderModels | null; noticeId: string | null } | null>(null);
-  const [fetching, setFetching] = useState(false);
+  const { enabled, apiKey } = provider;
   const desktop = isTauri();
   const canQuery = desktop && enabled && !!apiKey;
-  const currentQuery = lastQuery?.identity === identity ? lastQuery : null;
-  const refreshSequence = useRef(0);
-
-  async function fetchModels() {
-    if (!canQuery || fetching) return;
-    setFetching(true);
-    const noticeId = String(++refreshSequence.current);
-    const query = providerStore.pendingWrite.catch(() => {}).then(async () => {
-      const result = await invoke<ProviderModels>("fetch_provider_models", { providerId, endpoint, protocol });
-      onModelsFetched(provider, result);
-      return result;
-    });
-    providerStore.pendingWrite = query;
-    try {
-      const result = await query;
-      setLastQuery({ identity, result, noticeId: result.status === "error" ? noticeId : null });
-    } catch {
-      setLastQuery({ identity, result: null, noticeId });
-    } finally {
-      setFetching(false);
-    }
-  }
 
   function renderModels() {
-    const liveResult = currentQuery?.result;
     const cache = provider.modelCache;
-    const models = liveResult?.status === "loaded" ? liveResult.models : cache?.models;
-    const metadata = { ...cache?.metadata, ...liveResult?.metadata };
+    const models = cache?.models;
+    const metadata = cache?.metadata ?? {};
     const disabledModels = new Set(cache?.disabledModels ?? []);
     let status: string | null = null;
     if (!enabled) status = copy.providerDisabled;
-    else if (!cache && liveResult?.status !== "loaded") status = desktop ? copy.notFetched : copy.desktopModels;
+    else if (!cache && !fetching) status = desktop ? copy.notFetched : copy.desktopModels;
     return (
       <>
         {status && <p role="status">{status}</p>}
@@ -457,19 +469,13 @@ function ProviderModelList({ provider, copy, onModelsFetched, onModelEnabledChan
           <h2 id="provider-models-title">{copy.models}</h2>
           {canQuery && <Button variant="icon" className="provider-model-refresh" aria-label={copy.refreshModels}
             data-tooltip={fetching ? undefined : copy.refreshModels} aria-busy={fetching}
-            disabled={fetching} onClick={() => void fetchModels()}>
+            disabled={fetching} onClick={() => onRefresh(provider)}>
             <RefreshCw size={14} aria-hidden="true" />
             <LoadingBar active={fetching} />
           </Button>}
         </div>
       </header>
-      <Alert closeLabel={copy.close} notices={currentQuery?.noticeId ? [{
-        kind: "modelRequestFailed",
-        id: currentQuery.noticeId,
-        message: copy.modelRequestFailed,
-      }] : []} onDismiss={(id) => setLastQuery((query) =>
-        query?.noticeId === id ? { ...query, noticeId: null } : query)} />
-      {apiKey ? <div className="provider-model-list">{renderModels()}</div>
+      {apiKey ? (provider.modelCache || !fetching) && <div className="provider-model-list">{renderModels()}</div>
         : <p className="personal-hint">{copy.noKey}</p>}
     </section>
   );
