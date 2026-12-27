@@ -7,6 +7,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { version as packageVersion } from "../package.json";
 import { captureDraft, flyMessage, messageFlightDuration, shouldAnimateMessageEntry } from "./messageSendMotion";
+import { defaultWidth, frequentWidth, historyLimit, maxSidebarWidth, minSidebarWidth, parseWidths, snapWidth, widthHistoryKey } from "./sidebarWidths";
 import { captureConversationList, moveConversation } from "./conversationListMotion";
 import { appendAssistantDelta, applyGenerationEvent } from "./generationState";
 import type { GenerationEvent } from "./generationState";
@@ -209,14 +210,20 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   );
   const copy = interfaceCopy[language];
   const [resizing, setResizing] = useState(false);
-  const [preferredWidth, setPreferredWidth] = useState(260);
+  const [widthHistory, setWidthHistory] = useState(() => {
+    try { return parseWidths(localStorage.getItem(widthHistoryKey)); } catch { return []; }
+  });
+  const [preferredWidth, setPreferredWidth] = useState(defaultWidth);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  const drag = useRef<{
+    pointerId: number; startX: number; startWidth: number; width: number; snapped: boolean;
+  } | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const maxWidth = Math.min(480, Math.floor(windowWidth / 2));
-  const minWidth = Math.min(144, maxWidth);
+  const maxWidth = Math.min(maxSidebarWidth, Math.floor(windowWidth / 2));
+  const minWidth = Math.min(minSidebarWidth, maxWidth);
   const clampWidth = (width: number) => Math.max(minWidth, Math.min(maxWidth, Math.round(width)));
   const sidebarWidth = clampWidth(preferredWidth);
+  const snapTarget = useMemo(() => frequentWidth(widthHistory, minWidth, maxWidth), [widthHistory, minWidth, maxWidth]);
 
   useEffect(() => {
     const query = matchMedia("(prefers-color-scheme: dark)");
@@ -889,7 +896,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
     event.currentTarget.setPointerCapture(event.pointerId);
     const handle = event.currentTarget.getBoundingClientRect();
     const startWidth = clampWidth(handle.left + handle.width / 2);
-    drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth };
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, width: startWidth, snapped: false };
     setPreferredWidth(startWidth);
     setResizing(true);
   }
@@ -897,13 +904,21 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   function resizeFromPointer(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (current?.pointerId !== event.pointerId) return;
-    setPreferredWidth(clampWidth(current.startWidth + event.clientX - current.startX));
+    const raw = clampWidth(current.startWidth + event.clientX - current.startX);
+    current.width = snapWidth(raw, snapTarget, current.snapped, event.altKey);
+    current.snapped = !event.altKey && current.width === snapTarget;
+    setPreferredWidth(current.width);
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== event.pointerId) return;
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
     drag.current = null;
     setResizing(false);
+    if (event.type !== "pointerup" || current.width === current.startWidth) return;
+    const next = [...widthHistory, current.width].slice(-historyLimit);
+    setWidthHistory(next);
+    try { localStorage.setItem(widthHistoryKey, JSON.stringify(next)); } catch { /* Use session history. */ }
   }
 
   function resizeFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -1327,6 +1342,8 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
           aria-valuenow={sidebarWidth}
           onPointerDown={startDrag}
           onPointerMove={resizeFromPointer}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
           onLostPointerCapture={endDrag}
           onKeyDown={resizeFromKeyboard}
         />
