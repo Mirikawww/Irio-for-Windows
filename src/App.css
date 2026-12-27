@@ -7,8 +7,8 @@
 
 :root {
   --window-content-height: 100dvh;
-  --chrome-surface: light-dark(#e8e8e8, #080808);
-  --content-surface: light-dark(#fafafa, color-mix(in srgb, Canvas 96%, black));
+  --chrome-surface: light-dark(#e8e8e8, #0e0e0e);
+  --content-surface: light-dark(#fafafa, #191919);
   --secondary-sidebar-surface: var(--content-surface);
   overflow: hidden;
   color-scheme: light dark;
@@ -235,7 +235,10 @@ body {
 main {
   grid-area: 1 / 2 / -1 / 3;
   z-index: 0;
-  box-shadow: -3px 0 10px -4px rgb(0 0 0 / 14%);
+  box-shadow:
+    -1px 0 0 light-dark(transparent, rgb(255 255 255 / 8%)),
+    -4px 0 14px -3px light-dark(transparent, rgb(0 0 0 / 55%)),
+    -3px 0 10px -4px light-dark(rgb(0 0 0 / 14%), transparent);
   min-inline-size: 0;
   background: var(--content-surface);
   overflow: clip;
