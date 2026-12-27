@@ -14,6 +14,7 @@ import type { GenerationEvent } from "./generationState";
 import { prepareGenerationMessages } from "./generationRequest";
 
 import { nextReleaseState, releaseHistory, releaseStateKey } from "./whatsNew";
+import { ContextRing } from "./ContextRing";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { selectedMathSource } from "./mathClipboard";
 import { useModelSelection } from "./modelSelection";
@@ -205,6 +206,7 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
   });
   const [systemReducedMotion, setSystemReducedMotion] = useState(() => matchMedia(reducedMotionQuery).matches);
   const reducedMotion = motionPreference === "system" ? systemReducedMotion : motionPreference === "reduce";
+  const [contextRing, setContextRing] = useState(() => localStorage.getItem("irio.contextRing") === "true");
   const [density, setDensity] = useState<InterfaceDensity>(() =>
     localStorage.getItem("irio.density") === "compact" ? "compact" : "comfortable",
   );
@@ -1208,6 +1210,11 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
                 onMotionChange={changeMotion}
                 density={density}
                 onDensityChange={changeDensity}
+                contextRing={contextRing}
+                onContextRingChange={enabled => {
+                  setContextRing(enabled);
+                  localStorage.setItem("irio.contextRing", String(enabled));
+                }}
                 theme={theme}
                 onThemeChange={changeTheme}
                 />
@@ -1310,6 +1317,9 @@ function App({ initialSystemLanguage }: { initialSystemLanguage: Language }) {
                 <Suspense fallback={null}>
                   <ModelSelector language={language} selection={selection} onConfigure={() => switchSettingsPage("providers")} />
                 </Suspense>
+                {contextRing && !emptyConversation && (
+                  <ContextRing messages={messages} model={selection.selected} language={language} />
+                )}
                 <Button variant="icon" className="composer-send" type={pendingConversations.has(conversation.id) ? "button" : "submit"}
                   onClick={(event) => {
                     if (pendingConversations.has(conversation.id)) {

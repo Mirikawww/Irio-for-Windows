@@ -7,8 +7,8 @@ import { SettingsCard, SettingsDropdown, SettingsRow, Switch, ThemeSelector } fr
 export const appearanceSettingsTitle = { zh: "外观", en: "Appearance" };
 
 const labels = {
-  zh: { theme: "主题", system: "跟随系统", manual: "手动", light: "浅色", dark: "深色" },
-  en: { theme: "Theme", system: "System", manual: "Manual", light: "Light", dark: "Dark" },
+  zh: { contextRing: "上下文圆环", theme: "主题", system: "跟随系统", manual: "手动", light: "浅色", dark: "深色" },
+  en: { contextRing: "Context ring", theme: "Theme", system: "System", manual: "Manual", light: "Light", dark: "Dark" },
 };
 const languageOptions = ["system", "zh", "en"] as const;
 const languageNames = { zh: "简体中文", en: "English" };
@@ -35,13 +35,15 @@ type Props = {
   onMotionChange: (value: MotionPreference) => void;
   density: InterfaceDensity;
   onDensityChange: (value: InterfaceDensity) => void;
+  contextRing: boolean;
+  onContextRingChange: (value: boolean) => void;
   theme: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
 };
 
 export function AppearanceSettings({
   language, languagePreference, onLanguageChange,
-  motionPreference, onMotionChange, density, onDensityChange, theme, onThemeChange,
+  motionPreference, onMotionChange, density, onDensityChange, theme, onThemeChange, contextRing, onContextRingChange,
 }: Props) {
   const copy = labels[language];
   const motionCopy = motionLabels[language];
@@ -87,6 +89,9 @@ export function AppearanceSettings({
             labelFor={(option) => densityCopy[option]}
             onChange={onDensityChange}
           />
+        </SettingsRow>
+        <SettingsRow label={<span className="personal-field-label">{copy.contextRing}</span>}>
+          <Switch label={copy.contextRing} checked={contextRing} onToggle={() => onContextRingChange(!contextRing)} />
         </SettingsRow>
         {isTauri() && <AppTraySetting language={language} />}
       </SettingsCard>

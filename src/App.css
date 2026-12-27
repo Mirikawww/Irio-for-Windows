@@ -757,6 +757,23 @@ main {
   background: color-mix(in srgb, CanvasText 9%, transparent);
 }
 
+.context-ring {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 24px;
+  block-size: var(--composer-button-size);
+  border-radius: var(--settings-control-radius);
+  color: var(--personal-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-ring:is(:hover, :focus-visible) { color: CanvasText; }
+.context-ring:focus-visible { outline: 2px solid var(--focus-ring-color); }
+.context-ring[data-level="high"] { color: light-dark(#965b00, #edb65a); }
+.context-ring[data-level="full"] { color: light-dark(#aa2424, #ff8b8b); }
+[data-motion="full"] .context-arc { transition: stroke-dashoffset 220ms ease-out; }
+
 .icon-button.composer-send {
   background: CanvasText;
   color: Canvas;

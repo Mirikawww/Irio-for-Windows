@@ -33,3 +33,41 @@ test('changing model or provider discards incompatible token counts', () => {
     assert.ok(result.estimated && result.used < 300);
   }
 });
+
+function loadComponent(name, imports) {
+  const js = ts.transpileModule(fs.readFileSync('src/' + name + '.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const out = {};
+  new Function('exports', 'require', js)(out, id => imports[id] ?? require(id));
+  return out;
+}
+
+test('context tooltip only shows token counts for measured, estimated and over-limit usage', () => {
+  const { ContextRing } = loadComponent('ContextRing', { './generationMetrics': metrics });
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const render = (messages, language = 'zh') => renderToStaticMarkup(createElement(ContextRing, { messages, language, model }));
+  assert.equal(render([]), '');
+  const html = render([user, reply]);
+  assert.ok(html.includes('data-tooltip="300 / 1,000 tokens"'));
+  assert.ok(render([user]).includes('data-tooltip="2 / 1,000 tokens"'));
+  const full = render([user, { ...reply, contextTokens: 1100 }], 'en');
+  assert.ok(full.includes('data-tooltip="1,100 / 1,000 tokens"'));
+  assert.ok(full.includes('data-level="full"') && full.includes('stroke-dashoffset="0"'));
+});
+
+test('appearance switch forwards changes in both directions', () => {
+  const { AppearanceSettings } = loadComponent('AppearanceSettings', {
+    '@tauri-apps/api/core': { isTauri: () => false }, './appearance': {interfaceCopy: {zh:{}}},
+    './components': { Switch: 'switch', SettingsCard: 'card', SettingsRow: 'row', SettingsDropdown: 'dropdown', ThemeSelector: 'theme' },
+  });
+  for (const enabled of [false,true]) {
+    let value;
+    const tree = AppearanceSettings({ language:'zh', contextRing:enabled, onContextRingChange: next => {value = next;} });
+    const toggle = tree.props.children.props.children.find(row => row?.props?.children?.type === 'switch').props.children;
+    assert.equal(toggle.props.checked, enabled);
+    toggle.props.onToggle();
+    assert.equal(value, !enabled);
+  }
+});
