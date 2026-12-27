@@ -12,13 +12,11 @@
   },
   "dependencies": {
     "@lexical/react": "0.48.0",
-    "@lobehub/icons": "^6.21.0",
     "@mdxeditor/editor": "^4.5.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "katex": "^0.19.1",
     "lexical": "0.48.0",
-    "lucide-react": "^1.79.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-math": "^3.0.0",
     "mdast-util-to-markdown": "^2.2.6",

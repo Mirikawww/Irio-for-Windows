@@ -3,7 +3,7 @@ import type { FormEvent, Ref } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { DeleteDialog, closeProviderDialog, startWindowDragFromDialogBackdrop } from "./DeleteDialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { ModelIcon, modelMappings } from "@lobehub/icons";
+import { ModelIcon, findModelBrand } from "./icons/ModelIcon";
 import { Braces, Check, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, X } from "./icons";
 import { Alert, Button, LoadingBar, SettingsCard, SettingsDropdown, SettingsEntry, SettingsRow, Switch } from "./components";
 import type { Language } from "./appearance";
@@ -408,14 +408,13 @@ function ModelRow({ modelId, metadata, copy, disabled, onToggle }: {
   onToggle: (enabled: boolean) => Promise<boolean>;
 }) {
   const [saving, setSaving] = useState(false);
-  const hasModelIcon = modelMappings.some(({ keywords }) =>
-    keywords.some((keyword) => new RegExp(keyword, "i").test(modelId)));
+  const hasModelIcon = !!findModelBrand(modelId);
   const enabled = !disabled;
   const displayName = modelDisplayName(metadata?.name ?? modelId);
   return (
     <li className="provider-model-item" data-has-logo={hasModelIcon ? "true" : "false"}>
       {hasModelIcon && <span className="provider-model-logo" aria-hidden="true">
-        <ModelIcon model={modelId} type="color" size={16} />
+        <ModelIcon model={modelId} />
       </span>}
       <div className="provider-model-copy">
         <div className="provider-model-name">

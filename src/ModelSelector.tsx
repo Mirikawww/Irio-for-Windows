@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, X } from "./icons";
-import { ModelIcon } from "@lobehub/icons";
+import { ModelIcon } from "./icons/ModelIcon";
 import type { Language } from "./appearance";
 import type { ComposerModel } from "./providerStore";
 import { modelSelectorLabels, type ModelSelection } from "./modelSelection";
@@ -11,7 +11,7 @@ type Props = { language: Language; selection: ModelSelection; onConfigure: () =>
 
 export function ModelOptionContent({ model, selected }: { model: Pick<ComposerModel, "name" | "modelId">; selected: boolean }) {
   return <>
-    <ModelIcon model={model.modelId} type="color" size={16} />
+    <ModelIcon model={model.modelId} />
     <span className="model-name">{model.name}</span>
     {selected && <Check size={15} aria-hidden="true" />}
   </>;
@@ -77,7 +77,7 @@ export function ModelSelector({ language, selection, onConfigure }: Props) {
     <>
       <button ref={trigger} type="button" className="model-trigger" popoverTarget={id}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>
-        {selected && <span className="model-trigger-logo" aria-hidden="true"><ModelIcon model={selected.modelId} type="color" size={16} /></span>}
+        {selected && <span className="model-trigger-logo" aria-hidden="true"><ModelIcon model={selected.modelId} /></span>}
         <span className="model-name">{selected?.name ?? copy.choose}</span>
         {selected && <span className="model-effort">{effort}</span>}
         <ChevronDown size={13} aria-hidden="true" />

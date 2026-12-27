@@ -16,3 +16,18 @@ test('interface icons preserve dimensions, accessibility and custom CSS classes'
     assert.ok(renderToStaticMarkup(React.createElement(Icon, { size: 14 })).includes('stroke-width="1.35"'));
   }
 });
+
+test('brand artwork keeps its local paint references and falls back to the custom model icon', () => {
+  const brands = load('modelBrands.tsx');
+  const { ModelIcon } = load('ModelIcon.tsx', { './modelBrands': brands, './index': icons });
+  for (const [index, brand] of brands.modelBrands.entries()) {
+    const markup = renderToStaticMarkup(brand.render('test-' + index));
+    assert.match(markup, /^<svg /);
+    for (const [,ref] of markup.matchAll(/url\(#([^)]+)\)/g)) {
+      assert.ok(markup.includes('id="' + ref + '"'), ref);
+    }
+  }
+  const render = model => renderToStaticMarkup(React.createElement(ModelIcon, { model }));
+  assert.match(render('gpt-4.1'), /OpenAI/);
+  assert.match(render('unknown-test-model'), /data-icon="Model"/);
+});
