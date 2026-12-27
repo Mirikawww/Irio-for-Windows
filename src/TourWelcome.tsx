@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useId } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { X } from 'lucide-react';
+import { X } from "./icons";
 import { Button } from './components';
 import { activityUrl, tourCommand, tourUrl } from './cloudTour';
 import type { Language } from './appearance';

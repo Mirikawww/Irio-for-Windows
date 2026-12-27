@@ -16,16 +16,8 @@
   outline-color: var(--focus-ring-color);
 }
 
-svg.lucide {
-  stroke-width: 1;
-}
-
-svg.lucide > * {
-  vector-effect: non-scaling-stroke;
-}
-
 @media (forced-colors: none) {
-  svg.lucide {
+  svg.irio-icon {
     stroke: var(--muted-foreground-color);
   }
 
@@ -33,7 +25,7 @@ svg.lucide > * {
     color: var(--muted-foreground-color);
   }
 
-  .settings-entry[aria-current="page"] > svg.lucide {
+  .settings-entry[aria-current="page"] > svg.irio-icon {
     color: CanvasText;
     stroke: CanvasText;
   }
@@ -42,7 +34,7 @@ svg.lucide > * {
     color: CanvasText;
   }
 
-  .settings-entry:enabled:hover > svg.lucide {
+  .settings-entry:enabled:hover > svg.irio-icon {
     color: CanvasText;
     stroke: CanvasText;
   }

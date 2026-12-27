@@ -1,6 +1,6 @@
 import { useRef, useState, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Pin } from "lucide-react";
+import { ChevronDown, Pin } from "./icons";
 import { SettingsEntry } from "./components";
 import type { Conversation } from "./conversations";
 import type { Language } from "./appearance";

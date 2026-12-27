@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowDown, Download, RotateCw } from "lucide-react";
+import { ArrowDown, Download, RotateCw } from "./icons";
 import type { Language } from "./appearance";
 import { readStoredUpdateChannel, updateChannelChangedEvent, type UpdateChannel } from "./updateChannel";
 import "./UpdateIndicator.css";

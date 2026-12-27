@@ -1,6 +1,6 @@
 import { Children, isValidElement, memo, useEffect, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { Check, Code2, Copy } from "lucide-react";
+import { Check, Code2, Copy } from "./icons";
 import { isTauri } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import Markdown from "react-markdown";

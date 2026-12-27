@@ -1,4 +1,4 @@
-import { UserRound } from "lucide-react";
+import { UserRound } from "../icons";
 import type { CSSProperties } from "react";
 import "./UserAvatar.css";
 

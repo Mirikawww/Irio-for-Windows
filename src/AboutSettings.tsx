@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronRight, ExternalLink } from "./icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { productName, version as bundleVersion } from "../src-tauri/tauri.conf.json";
 import appIcon from "../src-tauri/icons/128x128.png";

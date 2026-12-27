@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, X } from "./icons";
 import { Button } from "./components";
 import type { Language } from "./appearance";
 import type { CSSProperties } from "react";

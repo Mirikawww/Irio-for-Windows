@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, Download } from "lucide-react";
+import { ArrowDown, Download } from "../../src/icons";
 import {
   buildProgressFraction,
   buildSegmentFill,

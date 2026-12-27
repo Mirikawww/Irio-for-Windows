@@ -4,7 +4,7 @@ import {
 } from "@mdxeditor/editor";
 import type { MDXEditorMethods } from "@mdxeditor/editor";
 import type { Ref } from "react";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "./icons";
 import "@mdxeditor/editor/style.css";
 import { hardBreakRulePlugin } from "./hardBreakRulePlugin";
 import { composerMathPlugin } from "./composerMathPlugin";

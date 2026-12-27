@@ -22,7 +22,7 @@
   block-size: calc(var(--user-avatar-size) * 0.6);
 }
 
-.user-avatar > svg.lucide {
+.user-avatar > svg.irio-icon {
   stroke: currentColor;
 }
 

@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { DeleteDialog, closeProviderDialog, startWindowDragFromDialogBackdrop } from "./DeleteDialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ModelIcon, modelMappings } from "@lobehub/icons";
-import { Braces, Check, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, X } from "lucide-react";
+import { Braces, Check, Copy, EllipsisVertical, Eye, EyeOff, List, Plus, RefreshCw, X } from "./icons";
 import { Alert, Button, LoadingBar, SettingsCard, SettingsDropdown, SettingsEntry, SettingsRow, Switch } from "./components";
 import type { Language } from "./appearance";
 import { loadProviders, modelDisplayName, protocolLabel, protocolOptions, protocols, providerStore } from "./providerStore";

@@ -24,7 +24,7 @@ function AttachmentDemo({frame,language}) {
 }
 import { SettingsEntry } from '../../src/components/SettingsEntry';
 import { Button, SettingsCard, SettingsRow, ThemeSelector } from '../../src/components';
-import { SquarePen, Settings, Plus, ArrowUp } from 'lucide-react';
+import { SquarePen, Settings, Plus, ArrowUp } from "../../src/icons";
 import { ChatMessage } from '../../src/ChatMessage';
 import { DraftAttachments } from '../../src/ChatAttachments';
 

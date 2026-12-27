@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, X } from "./icons";
 import { ModelIcon } from "@lobehub/icons";
 import type { Language } from "./appearance";
 import type { ComposerModel } from "./providerStore";

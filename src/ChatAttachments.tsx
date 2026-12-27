@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { File, Plus, X } from "lucide-react";
+import { File, Plus, X } from "./icons";
 import type { Language } from "./appearance";
 import { interfaceCopy } from "./appearance";
 import { attachmentCopy } from "./attachmentCopy";

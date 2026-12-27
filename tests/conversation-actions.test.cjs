@@ -51,7 +51,7 @@ test('only the pinned heading has a pin icon and each group offers the matching 
     const output = ts.transpileModule(require('node:fs').readFileSync(file, 'utf8'), {
       compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText;
-    new Function('exports', 'require', output)(exports, name => name === './components' ? components : require(name));
+    new Function('exports', 'require', output)(exports, name => name === './components' ? components : name === './icons' ? require('./load-icons.cjs').icons : require(name));
     return exports;
   };
   const { ConversationGroup } = load('src/ConversationGroup.tsx', load('src/components/SettingsEntry.tsx'));
@@ -60,8 +60,8 @@ test('only the pinned heading has a pin icon and each group offers the matching 
       pinned, title: pinned ? '置顶' : '对话', language: 'zh', currentId: 'A', chats: [chat('A'), chat('B')], expanded: pinned,
     }));
     const [heading, rest] = html.split('</h2>');
-    assert.equal(heading.includes('lucide-pin'), pinned);
-    assert.ok(!rest.includes('lucide-pin'));
+    assert.equal(heading.includes('data-icon="Pin"'), pinned);
+    assert.ok(!rest.includes('data-icon="Pin"'));
     assert.equal(rest.includes('inert='), !pinned);
     assert.ok(rest.includes(pinned ? '>取消置顶<' : '>置顶<'));
     assert.ok(rest.includes('>删除<'));

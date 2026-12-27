@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronsUpDown } from "../icons";
 import { useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import "./SettingsDropdown.css";
